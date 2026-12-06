@@ -2472,7 +2472,11 @@ function buildLabelItems(labels) {
 }
 function buildChangedFileItems(files) {
   return files.map((file) => {
-    const filename = normalizeRequiredString(file.filename, "pullRequest.changedFiles[].filename");
+    const { filename } = file;
+    if (typeof filename !== "string" || filename.trim().length === 0) {
+      const field = "pullRequest.changedFiles[].filename";
+      throw new GitHubEvidenceCollectionError(field, `${field} must be a non-empty string.`);
+    }
     const status = normalizeOptionalString(file.status);
     const additions = normalizeOptionalNonNegativeInteger(file.additions, "additions");
     const deletions = normalizeOptionalNonNegativeInteger(file.deletions, "deletions");

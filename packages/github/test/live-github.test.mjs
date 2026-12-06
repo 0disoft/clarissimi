@@ -108,6 +108,30 @@ test("collects live merged pull request evidence through an injected client", as
   );
 });
 
+test("keeps distinct changed-file paths that differ in whitespace", async () => {
+  const collected = await collectLiveMergedPullRequestEvidence({
+    client: new FakeLiveClient({
+      files: [
+        { filename: "src/a b.ts", additions: 1 },
+        { filename: "src/a  b.ts", additions: 8 },
+      ],
+    }),
+    repository: "sample/project",
+    pullRequestNumber: 42,
+  });
+
+  assert.equal(collected.collectionCoverage.changedFilesCollected, 2);
+  assert.deepEqual(
+    collected.evidence.items
+      .filter((item) => item.kind === "file")
+      .map(({ id, title, metadata }) => [id, title, metadata.additions]),
+    [
+      ["src/a b.ts", "src/a b.ts", 1],
+      ["src/a  b.ts", "src/a  b.ts", 8],
+    ],
+  );
+});
+
 test("bounds review comments and linked issue candidates", async () => {
   const collected = await collectLiveMergedPullRequestEvidence({
     client: new FakeLiveClient({

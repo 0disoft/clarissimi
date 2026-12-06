@@ -147,31 +147,10 @@ async function runActionProposeInStaging(input: ActionProposeInput): Promise<Act
       ? {}
       : { includeAutomationContributors: input.includeAutomationContributors }),
   });
-  const branch = await writeProposalBranch({
-    repositoryDir: input.repositoryDir,
-    stagedOutputDir: input.stagingDir,
-    manifest: staging.manifest,
-    baseBranch: input.baseBranch,
-    expectedBaseCommitSha: baseCommitSha,
-    ...(input.remoteName === undefined ? {} : { remoteName: input.remoteName }),
-  });
-  const publishInput: Parameters<typeof publishProposalBranch>[0] = {
-    repositoryDir: input.repositoryDir,
-    branch,
-  };
-  assignOptional(publishInput, "remoteName", input.remoteName);
-  const publishedBranch = await publishProposalBranch(publishInput);
-  const pullRequestInput: Parameters<typeof createOrUpdateProposalPullRequest>[0] = {
-    client: input.pullRequestClient,
-    manifest: staging.manifest,
-    branch,
-  };
-  assignOptional(pullRequestInput, "targetRepository", input.targetRepository);
-  const pullRequest = await createOrUpdateProposalPullRequest(pullRequestInput);
-  const sourceComment = await maybeUpsertProposalSourceComment(
+  const publication = await publishStagedProposal(
     input,
     staging.manifest,
-    pullRequest.pullRequest,
+    baseCommitSha,
     "recognition",
   );
 
@@ -187,17 +166,7 @@ async function runActionProposeInStaging(input: ActionProposeInput): Promise<Act
     redactionChanged: prepared.redactionChanged,
     redactionMatchCount: prepared.redactionMatchCount,
     stagedFileCount: staging.manifest.files.length,
-    proposalBranch: branch.branchName,
-    proposalCommitSha: publishedBranch.commitSha,
-    proposalPullRequestNumber: pullRequest.pullRequest.number,
-    proposalPullRequestUrl: pullRequest.pullRequest.url,
-    proposalPullRequestAction: pullRequest.action,
-    ...(sourceComment === undefined
-      ? {}
-      : {
-          sourceCommentAction: sourceComment.action,
-          sourceCommentUrl: sourceComment.comment.url,
-        }),
+    ...publication,
   };
 }
 
@@ -271,34 +240,12 @@ async function runActionStageDraftInStaging(
     assessments: [prepared.assessment],
     redactionMatchCount: prepared.redactionMatchCount,
   });
-  const branch = await writeProposalBranch({
-    repositoryDir: input.repositoryDir,
-    stagedOutputDir: input.stagingDir,
-    manifest: staging.manifest,
-    baseBranch: input.baseBranch,
-    expectedBaseCommitSha: baseCommitSha,
-    ...(input.remoteName === undefined ? {} : { remoteName: input.remoteName }),
-  });
-  const publishInput: Parameters<typeof publishProposalBranch>[0] = {
-    repositoryDir: input.repositoryDir,
-    branch,
-  };
-  assignOptional(publishInput, "remoteName", input.remoteName);
-  const publishedBranch = await publishProposalBranch(publishInput);
-  const pullRequestInput: Parameters<typeof createOrUpdateProposalPullRequest>[0] = {
-    client: input.pullRequestClient,
-    manifest: staging.manifest,
-    branch,
-    maintainerApprovalNote:
-      "This pull request stages an unapproved Clarissimi draft. Review and edit the draft, then approve and import it before public recognition.",
-  };
-  assignOptional(pullRequestInput, "targetRepository", input.targetRepository);
-  const pullRequest = await createOrUpdateProposalPullRequest(pullRequestInput);
-  const sourceComment = await maybeUpsertProposalSourceComment(
+  const publication = await publishStagedProposal(
     input,
     staging.manifest,
-    pullRequest.pullRequest,
+    baseCommitSha,
     "draft-review",
+    "This pull request stages an unapproved Clarissimi draft. Review and edit the draft, then approve and import it before public recognition.",
   );
 
   return {
@@ -313,17 +260,7 @@ async function runActionStageDraftInStaging(
     redactionChanged: prepared.redactionChanged,
     redactionMatchCount: prepared.redactionMatchCount,
     stagedFileCount: staging.manifest.files.length,
-    proposalBranch: branch.branchName,
-    proposalCommitSha: publishedBranch.commitSha,
-    proposalPullRequestNumber: pullRequest.pullRequest.number,
-    proposalPullRequestUrl: pullRequest.pullRequest.url,
-    proposalPullRequestAction: pullRequest.action,
-    ...(sourceComment === undefined
-      ? {}
-      : {
-          sourceCommentAction: sourceComment.action,
-          sourceCommentUrl: sourceComment.comment.url,
-        }),
+    ...publication,
   };
 }
 
@@ -351,34 +288,12 @@ async function runActionPromoteDraftInStaging(
       ? {}
       : { includeAutomationContributors: input.includeAutomationContributors }),
   });
-  const branch = await writeProposalBranch({
-    repositoryDir: input.repositoryDir,
-    stagedOutputDir: input.stagingDir,
-    manifest: staging.manifest,
-    baseBranch: input.baseBranch,
-    expectedBaseCommitSha: baseCommitSha,
-    ...(input.remoteName === undefined ? {} : { remoteName: input.remoteName }),
-  });
-  const publishInput: Parameters<typeof publishProposalBranch>[0] = {
-    repositoryDir: input.repositoryDir,
-    branch,
-  };
-  assignOptional(publishInput, "remoteName", input.remoteName);
-  const publishedBranch = await publishProposalBranch(publishInput);
-  const pullRequestInput: Parameters<typeof createOrUpdateProposalPullRequest>[0] = {
-    client: input.pullRequestClient,
-    manifest: staging.manifest,
-    branch,
-    maintainerApprovalNote:
-      "This recognition proposal was rendered from an explicitly approved Clarissimi draft. Maintainers still own the final merge decision.",
-  };
-  assignOptional(pullRequestInput, "targetRepository", input.targetRepository);
-  const pullRequest = await createOrUpdateProposalPullRequest(pullRequestInput);
-  const sourceComment = await maybeUpsertProposalSourceComment(
+  const publication = await publishStagedProposal(
     input,
     staging.manifest,
-    pullRequest.pullRequest,
+    baseCommitSha,
     "recognition",
+    "This recognition proposal was rendered from an explicitly approved Clarissimi draft. Maintainers still own the final merge decision.",
   );
 
   return {
@@ -393,6 +308,47 @@ async function runActionPromoteDraftInStaging(
     redactionChanged: false,
     redactionMatchCount: 0,
     stagedFileCount: staging.manifest.files.length,
+    ...publication,
+  };
+}
+
+async function publishStagedProposal(
+  input: ActionProposeInput | ActionStageDraftInput | ActionPromoteDraftInput,
+  manifest: ProposalOutputStagingManifest,
+  baseCommitSha: string,
+  proposalKind: "recognition" | "draft-review",
+  maintainerApprovalNote?: string,
+) {
+  const branch = await writeProposalBranch({
+    repositoryDir: input.repositoryDir,
+    stagedOutputDir: input.stagingDir,
+    manifest,
+    baseBranch: input.baseBranch,
+    expectedBaseCommitSha: baseCommitSha,
+    ...(input.remoteName === undefined ? {} : { remoteName: input.remoteName }),
+  });
+  const publishInput: Parameters<typeof publishProposalBranch>[0] = {
+    repositoryDir: input.repositoryDir,
+    branch,
+  };
+  assignOptional(publishInput, "remoteName", input.remoteName);
+  const publishedBranch = await publishProposalBranch(publishInput);
+  const pullRequestInput: Parameters<typeof createOrUpdateProposalPullRequest>[0] = {
+    client: input.pullRequestClient,
+    manifest,
+    branch,
+  };
+  assignOptional(pullRequestInput, "maintainerApprovalNote", maintainerApprovalNote);
+  assignOptional(pullRequestInput, "targetRepository", input.targetRepository);
+  const pullRequest = await createOrUpdateProposalPullRequest(pullRequestInput);
+  const sourceComment = await maybeUpsertProposalSourceComment(
+    input,
+    manifest,
+    pullRequest.pullRequest,
+    proposalKind,
+  );
+
+  return {
     proposalBranch: branch.branchName,
     proposalCommitSha: publishedBranch.commitSha,
     proposalPullRequestNumber: pullRequest.pullRequest.number,

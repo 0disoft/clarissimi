@@ -23,6 +23,25 @@ test("analytics rejects windows outside the supported date range with a validati
   }
 });
 
+test("analytics rejects impossible calendar cutoffs and accepts a leap day with an offset", () => {
+  for (const asOf of ["2026-02-30", "2100-02-29", "2026-04-31T01:00:00+09:00"]) {
+    assert.throws(
+      () => buildMaintainerRecentRecognitionShareDocument([], { asOf }),
+      (error) =>
+        error instanceof RendererValidationError &&
+        error.issues.some((issue) => issue.path === "$.asOf" && issue.code === "invalid_datetime"),
+    );
+  }
+
+  for (const [asOf, expected] of [
+    ["2024-02-29", "2024-02-29T00:00:00.000Z"],
+    ["2024-02-29T23:15:00-05:00", "2024-03-01T04:15:00.000Z"],
+  ]) {
+    const document = buildMaintainerRecentRecognitionShareDocument([], { asOf });
+    assert.equal(document.window.asOf, expected);
+  }
+});
+
 test("analytics accepts a window starting exactly at the earliest supported date", () => {
   const document = buildMaintainerRecentRecognitionShareDocument([], {
     asOf: "1970-01-01T00:00:00.000Z",

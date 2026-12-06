@@ -66,7 +66,7 @@ function resolveAnalyticsOptions(
   args: ParsedArgs,
 ): Parameters<typeof buildMaintainerRecentRecognitionShareDocument>[1] {
   const options: Parameters<typeof buildMaintainerRecentRecognitionShareDocument>[1] = {};
-  assignOptional(options, "asOf", parseIsoDateTimeFlag(args, "as-of"));
+  assignOptional(options, "asOf", getStringFlag(args, "as-of"));
   assignOptional(options, "windowDays", parsePositiveIntegerFlag(args, "window-days"));
   try {
     // Reuse renderer validation and freeze the default cutoff before any ledger I/O.
@@ -74,6 +74,9 @@ function resolveAnalyticsOptions(
     return { asOf: window.asOf, windowDays: window.windowDays };
   } catch (error) {
     if (error instanceof RendererValidationError) {
+      if (error.issues.some((issue) => issue.path === "$.asOf")) {
+        throw new CliUsageError("--as-of must be an ISO-compatible date time.");
+      }
       throw new CliUsageError(
         "--window-days and --as-of must define a window within the supported date range. Use a shorter window or a later cutoff.",
       );
@@ -118,20 +121,6 @@ function parsePositiveIntegerFlag(args: ParsedArgs, name: string): number | unde
   }
 
   return parsed;
-}
-
-function parseIsoDateTimeFlag(args: ParsedArgs, name: string): string | undefined {
-  const value = getStringFlag(args, name);
-  if (value === undefined) {
-    return undefined;
-  }
-
-  const parsed = Date.parse(value);
-  if (Number.isNaN(parsed)) {
-    throw new CliUsageError(`--${name} must be an ISO-compatible date time.`);
-  }
-
-  return new Date(parsed).toISOString();
 }
 
 function assignOptional<T extends object, K extends keyof T>(

@@ -131,6 +131,8 @@ test("analytics validates date and window options before reading a missing or in
     for (const ledger of ["missing.jsonl", "invalid.jsonl"]) {
       for (const [flag, value] of [
         ["--as-of", "not-a-date"],
+        ["--as-of", "2026-02-30"],
+        ["--as-of", "2026-04-31T01:00:00+09:00"],
         ["--window-days", "0"],
         ["--window-days", "100000001"],
       ]) {

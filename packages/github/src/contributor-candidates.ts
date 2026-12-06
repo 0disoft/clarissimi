@@ -112,33 +112,44 @@ export async function discoverContributorCandidates(input: CandidateInput) {
   }
 
   let candidateIssueLookupsUnavailable = 0;
-  for (const reference of input.linkedIssues.slice(0, ISSUE_LIMIT)) {
-    if (input.client.getIssue === undefined) {
-      candidateIssueLookupsUnavailable += 1;
-      continue;
-    }
+  const issueReferences = input.linkedIssues.slice(0, ISSUE_LIMIT);
+  const maxConcurrentIssueLookups = 3;
+  const readIssue = async (reference: EvidenceItemInput) => {
     const separator = reference.id.lastIndexOf("#");
     const repository = separator === 0 ? input.lookup.repository : reference.id.slice(0, separator);
     const issueNumber = Number(reference.id.slice(separator + 1));
-    try {
-      const issue = await input.client.getIssue({ repository, issueNumber, publicOnly: true });
-      if (issue.isPullRequest) continue;
-      if (issue.number !== issueNumber) {
+    const issue = await input.client.getIssue?.({ repository, issueNumber, publicOnly: true });
+    return { reference, repository, issueNumber, issue };
+  };
+  for (let index = 0; index < issueReferences.length; index += maxConcurrentIssueLookups) {
+    const batch = issueReferences.slice(index, index + maxConcurrentIssueLookups);
+    const results = await Promise.allSettled(batch.map(readIssue));
+    // Keep evidence and contributor updates in reference order when responses finish out of order.
+    for (const result of results) {
+      try {
+        if (result.status === "rejected" || result.value.issue === undefined) {
+          candidateIssueLookupsUnavailable += 1;
+          continue;
+        }
+        const { reference, repository, issueNumber, issue } = result.value;
+        if (issue.isPullRequest) continue;
+        if (issue.number !== issueNumber) {
+          candidateIssueLookupsUnavailable += 1;
+          continue;
+        }
+        const item: EvidenceItemInput = {
+          kind: "issue",
+          id: reference.id,
+          url: `https://github.com/${repository}/issues/${issueNumber}`,
+          title: `Linked issue ${issueNumber}`,
+          ...prepareEvidenceExcerpt(`${issue.title}\n${issue.body ?? ""}`),
+        };
+        const { excerpt: _excerpt, excerptRedactionReport: _report, ...ref } = item;
+        add(issue.user, "issue_reporter", ref);
+        evidenceItems.push(item);
+      } catch {
         candidateIssueLookupsUnavailable += 1;
-        continue;
       }
-      const item: EvidenceItemInput = {
-        kind: "issue",
-        id: reference.id,
-        url: `https://github.com/${repository}/issues/${issueNumber}`,
-        title: `Linked issue ${issueNumber}`,
-        ...prepareEvidenceExcerpt(`${issue.title}\n${issue.body ?? ""}`),
-      };
-      const { excerpt: _excerpt, excerptRedactionReport: _report, ...ref } = item;
-      add(issue.user, "issue_reporter", ref);
-      evidenceItems.push(item);
-    } catch {
-      candidateIssueLookupsUnavailable += 1;
     }
   }
   return {

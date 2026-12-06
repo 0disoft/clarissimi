@@ -156,6 +156,54 @@ test("discovery limits review processing and issue calls and reports omissions",
   assert.equal(result.contributorCandidates.length, 26);
 });
 
+test("linked issue requests overlap within the limit and keep reference order", async () => {
+  const requested = [];
+  const completed = [];
+  let active = 0;
+  let peak = 0;
+  const selected = client({
+    getPullRequest: async () => ({ ...(await client().getPullRequest()), body: "#7 #8 #9 #10" }),
+    listPullRequestReviewComments: async () => [],
+    listPullRequestReviews: async () => [],
+    getIssue: async ({ repository, issueNumber, publicOnly }) => {
+      requested.push({ repository, issueNumber, publicOnly });
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise(setImmediate);
+      if (issueNumber === 7) await new Promise(setImmediate);
+      completed.push(issueNumber);
+      active -= 1;
+      if (issueNumber === 9) throw new Error("Issue unavailable");
+      return {
+        number: issueNumber,
+        title: "Parser report",
+        htmlUrl: `https://github.com/${repository}/issues/${issueNumber}`,
+        isPullRequest: false,
+        user: { ...reporter, login: `name-from-issue-${issueNumber}` },
+      };
+    },
+  });
+
+  const result = await collect(selected);
+  assert.deepEqual(
+    requested,
+    [7, 8, 9, 10].map((issueNumber) => ({
+      repository: "sample/project",
+      issueNumber,
+      publicOnly: true,
+    })),
+  );
+  assert.equal(peak, 3);
+  assert.deepEqual(completed, [8, 9, 7, 10]);
+  assert.equal(result.collectionCoverage.candidateIssueLookupsUnavailable, 1);
+  assert.equal(result.contributorCandidates.length, 1);
+  assert.equal(result.contributorCandidates[0].contributor.login, "name-from-issue-10");
+  assert.deepEqual(
+    result.contributorCandidates[0].evidenceRefs.map(({ id }) => id),
+    ["#7", "#8", "#10"],
+  );
+});
+
 test("bounded API client parses submitted reviews and distinguishes issue endpoint PRs", async () => {
   const requests = [];
   const api = createGitHubApiClient({

@@ -557,6 +557,7 @@ test("GitHub pull request client reconciles ambiguous comment creation without r
   });
 
   assert.equal(created.id, 13);
+  assert.equal(created.recoveredAfterCreate, true);
   assert.deepEqual(methods, ["POST", "GET"]);
 });
 

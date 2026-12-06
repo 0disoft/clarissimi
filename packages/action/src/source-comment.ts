@@ -13,7 +13,7 @@ export interface SourcePullRequestCommentClient {
   ): Promise<SourcePullRequestCommentListResult>;
   createPullRequestComment(
     input: SourcePullRequestCommentCreateInput,
-  ): Promise<SourcePullRequestComment>;
+  ): Promise<CreatedSourcePullRequestComment>;
   updatePullRequestComment(
     input: SourcePullRequestCommentUpdateInput,
   ): Promise<SourcePullRequestComment>;
@@ -59,6 +59,10 @@ export interface SourcePullRequestComment {
   readonly appSlug?: string;
 }
 
+export interface CreatedSourcePullRequestComment extends SourcePullRequestComment {
+  readonly recoveredAfterCreate?: true;
+}
+
 export interface SourcePullRequestCommentListResult {
   readonly comments: readonly SourcePullRequestComment[];
   readonly complete: boolean;
@@ -80,8 +84,8 @@ export interface SourcePullRequestCommentUpsertResult {
 export class SourcePullRequestCommentError extends Error {
   readonly code: string;
 
-  constructor(code: string, message: string) {
-    super(message);
+  constructor(code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "SourcePullRequestCommentError";
     this.code = code;
   }
@@ -140,36 +144,50 @@ export async function upsertSourcePullRequestComment(
 
 async function reconcileCreatedSourceComment(
   input: SourcePullRequestCommentUpsertInput,
-  created: SourcePullRequestComment,
+  created: CreatedSourcePullRequestComment,
   body: string,
 ): Promise<SourcePullRequestCommentUpsertResult> {
-  const listed = await input.client.listPullRequestComments({
-    repository: input.repository,
-    pullRequestNumber: input.pullRequestNumber,
-  });
+  let listed: SourcePullRequestCommentListResult;
+  try {
+    listed = await input.client.listPullRequestComments({
+      repository: input.repository,
+      pullRequestNumber: input.pullRequestNumber,
+    });
+  } catch (error) {
+    return failCommentReconciliation(input, created, error);
+  }
 
   if (!listed.complete) {
-    await deleteCreatedComment(input, created.id);
-    throw new SourcePullRequestCommentError(
-      "comment_scan_incomplete_after_create",
-      "Clarissimi removed the comment it just created because the bounded reconciliation scan did not reach the end.",
+    return failCommentReconciliation(
+      input,
+      created,
+      new SourcePullRequestCommentError(
+        "comment_scan_incomplete_after_create",
+        "The bounded source pull request comment reconciliation scan did not reach the end.",
+      ),
     );
   }
 
   const managed = listed.comments.filter(isManagedSourceComment);
   if (managed.length === 0 || !managed.some((comment) => comment.id === created.id)) {
-    await deleteCreatedComment(input, created.id);
-    throw new SourcePullRequestCommentError(
-      "created_comment_not_visible",
-      "Clarissimi removed the comment it just created because the reconciliation scan could not prove that exact managed comment was visible.",
+    return failCommentReconciliation(
+      input,
+      created,
+      new SourcePullRequestCommentError(
+        "created_comment_not_visible",
+        "The reconciliation scan could not prove that the expected managed source comment was visible.",
+      ),
     );
   }
 
   if (managed.some((comment) => comment.body !== body)) {
-    await deleteCreatedComment(input, created.id);
-    throw new SourcePullRequestCommentError(
-      "concurrent_managed_comment_conflict",
-      "Clarissimi removed the comment it just created because a concurrent managed comment had different content.",
+    return failCommentReconciliation(
+      input,
+      created,
+      new SourcePullRequestCommentError(
+        "concurrent_managed_comment_conflict",
+        "A concurrent managed source comment had different content.",
+      ),
     );
   }
 
@@ -214,15 +232,28 @@ async function reconcileCreatedSourceComment(
   return { action: "created", comment: survivor, body };
 }
 
-async function deleteCreatedComment(
+async function failCommentReconciliation(
   input: SourcePullRequestCommentUpsertInput,
-  commentId: number,
-): Promise<void> {
-  await input.client.deletePullRequestComment({
-    repository: input.repository,
-    pullRequestNumber: input.pullRequestNumber,
-    commentId,
-  });
+  created: CreatedSourcePullRequestComment,
+  error: unknown,
+): Promise<never> {
+  // A comment found after an ambiguous POST may have been created by another run.
+  if (created.recoveredAfterCreate !== true) {
+    try {
+      await input.client.deletePullRequestComment({
+        repository: input.repository,
+        pullRequestNumber: input.pullRequestNumber,
+        commentId: created.id,
+      });
+    } catch (rollbackError) {
+      throw new SourcePullRequestCommentError(
+        "comment_rollback_failed",
+        `Source comment reconciliation failed and deletion of comment #${created.id} could not be confirmed. Inspect the source pull request before retrying.`,
+        { cause: new AggregateError([error, rollbackError]) },
+      );
+    }
+  }
+  throw error;
 }
 
 export function buildSourcePullRequestCommentBody(

@@ -3459,7 +3459,7 @@ function createGitHubPullRequestClient(options) {
           const listed = await listPullRequestComments(input);
           const reconciled = listed.comments.filter((comment) => comment.body === input.body && comment.authorLogin === "github-actions[bot]" && comment.authorType === "Bot" && comment.appSlug === "github-actions");
           if (listed.complete && reconciled.length === 1) {
-            return reconciled[0];
+            return { ...reconciled[0], recoveredAfterCreate: true };
           }
           if (reconciled.length > 1) {
             throw new ProposalPullRequestClientError("unexpected", "GitHub source pull request comment creation reconciliation found duplicates.");
@@ -3956,8 +3956,8 @@ var MAX_COMMENT_BODY_LENGTH = 4096;
 var SOURCE_COMMENT_MODES = ["none", "upsert"];
 var SourcePullRequestCommentError = class extends Error {
   code;
-  constructor(code, message) {
-    super(message);
+  constructor(code, message, options) {
+    super(message, options);
     this.name = "SourcePullRequestCommentError";
     this.code = code;
   }
@@ -3999,22 +3999,24 @@ async function upsertSourcePullRequestComment(input) {
   return { action: "updated", comment, body };
 }
 async function reconcileCreatedSourceComment(input, created, body) {
-  const listed = await input.client.listPullRequestComments({
-    repository: input.repository,
-    pullRequestNumber: input.pullRequestNumber
-  });
+  let listed;
+  try {
+    listed = await input.client.listPullRequestComments({
+      repository: input.repository,
+      pullRequestNumber: input.pullRequestNumber
+    });
+  } catch (error) {
+    return failCommentReconciliation(input, created, error);
+  }
   if (!listed.complete) {
-    await deleteCreatedComment(input, created.id);
-    throw new SourcePullRequestCommentError("comment_scan_incomplete_after_create", "Clarissimi removed the comment it just created because the bounded reconciliation scan did not reach the end.");
+    return failCommentReconciliation(input, created, new SourcePullRequestCommentError("comment_scan_incomplete_after_create", "The bounded source pull request comment reconciliation scan did not reach the end."));
   }
   const managed = listed.comments.filter(isManagedSourceComment);
   if (managed.length === 0 || !managed.some((comment) => comment.id === created.id)) {
-    await deleteCreatedComment(input, created.id);
-    throw new SourcePullRequestCommentError("created_comment_not_visible", "Clarissimi removed the comment it just created because the reconciliation scan could not prove that exact managed comment was visible.");
+    return failCommentReconciliation(input, created, new SourcePullRequestCommentError("created_comment_not_visible", "The reconciliation scan could not prove that the expected managed source comment was visible."));
   }
   if (managed.some((comment) => comment.body !== body)) {
-    await deleteCreatedComment(input, created.id);
-    throw new SourcePullRequestCommentError("concurrent_managed_comment_conflict", "Clarissimi removed the comment it just created because a concurrent managed comment had different content.");
+    return failCommentReconciliation(input, created, new SourcePullRequestCommentError("concurrent_managed_comment_conflict", "A concurrent managed source comment had different content."));
   }
   const survivor = managed.reduce((current, comment) => comment.id < current.id ? comment : current);
   for (const duplicate of managed) {
@@ -4044,12 +4046,19 @@ async function reconcileCreatedSourceComment(input, created, body) {
   }
   return { action: "created", comment: survivor, body };
 }
-async function deleteCreatedComment(input, commentId) {
-  await input.client.deletePullRequestComment({
-    repository: input.repository,
-    pullRequestNumber: input.pullRequestNumber,
-    commentId
-  });
+async function failCommentReconciliation(input, created, error) {
+  if (created.recoveredAfterCreate !== true) {
+    try {
+      await input.client.deletePullRequestComment({
+        repository: input.repository,
+        pullRequestNumber: input.pullRequestNumber,
+        commentId: created.id
+      });
+    } catch (rollbackError) {
+      throw new SourcePullRequestCommentError("comment_rollback_failed", `Source comment reconciliation failed and deletion of comment #${created.id} could not be confirmed. Inspect the source pull request before retrying.`, { cause: new AggregateError([error, rollbackError]) });
+    }
+  }
+  throw error;
 }
 function buildSourcePullRequestCommentBody(input) {
   const proposalUrl = normalizeProposalUrl(input.proposalPullRequestUrl);

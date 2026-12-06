@@ -7,6 +7,7 @@ import {
   type ProposalPullRequestUpdateInput,
 } from "./pull-request.js";
 import type {
+  CreatedSourcePullRequestComment,
   SourcePullRequestComment,
   SourcePullRequestCommentClient,
   SourcePullRequestCommentCreateInput,
@@ -263,7 +264,7 @@ export function createGitHubPullRequestClient(
 
     async createPullRequestComment(
       input: SourcePullRequestCommentCreateInput,
-    ): Promise<SourcePullRequestComment> {
+    ): Promise<CreatedSourcePullRequestComment> {
       const url = new URL(
         `${apiUrl}/repos/${input.repository}/issues/${input.pullRequestNumber}/comments`,
       );
@@ -292,7 +293,7 @@ export function createGitHubPullRequestClient(
               comment.appSlug === "github-actions",
           );
           if (listed.complete && reconciled.length === 1) {
-            return reconciled[0];
+            return { ...reconciled[0], recoveredAfterCreate: true };
           }
           if (reconciled.length > 1) {
             throw new ProposalPullRequestClientError(

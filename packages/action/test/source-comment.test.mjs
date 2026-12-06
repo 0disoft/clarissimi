@@ -58,6 +58,54 @@ test("source pull request comment rolls back creation when reconciliation is inc
   assert.deepEqual(client.deleted, [7]);
 });
 
+for (const recoveredAfterCreate of [false, true]) {
+  test(`source pull request comment handles a failed scan after ${recoveredAfterCreate ? "recovered" : "confirmed"} creation`, async () => {
+    const client = new FakeCommentClient();
+    const scanFailure = new Error("GitHub comment listing unavailable.");
+    const list = client.listPullRequestComments.bind(client);
+    const create = client.createPullRequestComment.bind(client);
+    let scans = 0;
+    client.listPullRequestComments = async () => {
+      scans += 1;
+      if (scans === 2) throw scanFailure;
+      return list();
+    };
+    client.createPullRequestComment = async (request) => {
+      const created = await create(request);
+      return recoveredAfterCreate ? { ...created, recoveredAfterCreate: true } : created;
+    };
+
+    await assert.rejects(
+      () => upsertSourcePullRequestComment(input(client)),
+      (error) => error === scanFailure,
+    );
+    assert.deepEqual(client.deleted, recoveredAfterCreate ? [] : [7]);
+    const afterRetry = await upsertSourcePullRequestComment(input(client));
+    assert.equal(afterRetry.action, recoveredAfterCreate ? "unchanged" : "created");
+    assert.equal(client.comments.length, 1);
+  });
+}
+
+test("source pull request comment preserves both failures when rollback is unconfirmed", async () => {
+  const client = new FakeCommentClient();
+  const scanFailure = new Error("GitHub comment listing unavailable.");
+  const deletionFailure = new Error("GitHub comment deletion unavailable.");
+  client.listPullRequestComments = async () => {
+    if (client.created.length > 0) throw scanFailure;
+    return { comments: [], complete: true };
+  };
+  client.deletePullRequestComment = async () => {
+    throw deletionFailure;
+  };
+
+  await assert.rejects(upsertSourcePullRequestComment(input(client)), (error) => {
+    assert.equal(error.code, "comment_rollback_failed");
+    assert.match(error.message, /comment #7/);
+    assert.deepEqual(error.cause.errors, [scanFailure, deletionFailure]);
+    return true;
+  });
+});
+
 test("source pull request comment updates only the GitHub Actions managed marker", async () => {
   const client = new FakeCommentClient([
     comment({ id: 2, body: "<!-- clarissimi:source-status:v1 --> old" }),

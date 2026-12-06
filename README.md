@@ -284,8 +284,8 @@ Consumers may pin that immutable tag or use `0disoft/clarissimi@v1` to follow ma
 the existing `v0.x.y` tags and `v0` alias. Earlier releases remain immutable, and `main`
 is never a consumer release channel. Clarissimi is also available in the
 [GitHub Marketplace](https://github.com/marketplace/actions/clarissimi) under the `Code review` and
-`Utilities` categories. The standalone `clarissimi` CLI is available from npm.
-Its current stable version is `1.8.0`.
+`Utilities` categories. The current stable standalone CLI is available from
+[npm](https://www.npmjs.com/package/clarissimi).
 Root and workspace packages remain private. Future CLI releases follow the ADR 0056 staged registry and
 two-factor-authentication gates; ADR 0062 keeps commands, options, documented JSON keys and types,
 exit meanings, config, and registered ledger versions compatible throughout the CLI `1.x` line.

@@ -83,6 +83,13 @@ workspace checks, and release planning and acknowledgments. Existing Action and 
 persisted schema versions remain compatible. The exact-source publication gates and npm maintainer
 approval continue to apply.
 
+## Standalone CLI 1.8.1 Candidate
+
+The published CLI `clarissimi@1.8.0` was staged before GPT-6.1 Terra support landed. CLI `1.8.1`
+ships that provider adapter from Action release `v1.8.0` under a fresh npm version. The patch
+keeps the existing CLI and data contracts and follows the same staged publishing and maintainer
+approval gates.
+
 ## Consequences
 
 Action consumers gain a stable major contract, and CLI consumers gain an explicit `1.x` compatibility

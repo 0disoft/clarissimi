@@ -6,7 +6,7 @@ import { parseAuthorizedActionReleaseVersion } from "./action-release-version.mj
 const defaults = {
   repo: "0disoft/clarissimi",
   externalRepo: "0disoft/integration-lab",
-  providerModel: "gpt-4.1-mini",
+  providerModel: "gpt-6.1-terra",
 };
 
 const usageText = [

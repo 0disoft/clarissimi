@@ -51,7 +51,8 @@ The current config object supports:
 - `includeAutomationContributors`: optional boolean; defaults to `true` and controls whether
   approved `bot` and `ai_agent` identities appear in derived contributor displays
 
-The default OpenAI endpoint with `gpt-4.1-mini` uses strict structured output for the draft shape.
+The default OpenAI endpoint uses strict structured output for the draft shape with
+`gpt-6.1-terra` and `gpt-4.1-mini`.
 The provider selects evidence indexes for each public field; Clarissimi copies the exact field text
 into the reviewable claim map. Other compatible endpoints retain JSON mode. All responses still pass
 the same evidence and approval validators before a draft is accepted.

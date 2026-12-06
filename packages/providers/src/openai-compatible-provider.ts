@@ -26,6 +26,7 @@ export type { OpenAiCompatibleEndpointTrust } from "./provider-endpoint-transpor
 const DEFAULT_PROVIDER_ID = "openai-compatible";
 const DEFAULT_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const OPENAI_STRUCTURED_OUTPUT_MODEL = /^gpt-4\.1-mini(?:-\d{4}-\d{2}-\d{2})?$/;
+const OPENAI_TERRA_MODEL = /^gpt-6\.1-terra(?:-\d{4}-\d{2}-\d{2})?$/;
 const DEFAULT_TEMPERATURE = 0.2;
 const DEFAULT_MAX_TOKENS = 1200;
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
@@ -98,8 +99,10 @@ export function createOpenAiCompatibleContributionDraftProvider(
     "maxResponseBytes",
   );
   const thinking = optionalEnumOption(options.thinking, THINKING_TYPES, "thinking");
+  const nativeOpenAi = endpoint.href === DEFAULT_ENDPOINT;
+  const nativeTerra = nativeOpenAi && OPENAI_TERRA_MODEL.test(model);
   const structuredOutput =
-    endpoint.href === DEFAULT_ENDPOINT && OPENAI_STRUCTURED_OUTPUT_MODEL.test(model);
+    nativeTerra || (nativeOpenAi && OPENAI_STRUCTURED_OUTPUT_MODEL.test(model));
 
   return {
     id: options.id ?? DEFAULT_PROVIDER_ID,
@@ -122,6 +125,7 @@ export function createOpenAiCompatibleContributionDraftProvider(
         timeoutMs,
         maxResponseBytes,
         input,
+        nativeTerra,
         structuredOutput,
         ...(fetchImpl === undefined ? {} : { fetchImpl }),
         ...(thinking === undefined ? {} : { thinking }),
@@ -143,6 +147,7 @@ interface RequestAssessmentDraftInput {
   readonly maxTokens: number;
   readonly timeoutMs: number;
   readonly maxResponseBytes: number;
+  readonly nativeTerra: boolean;
   readonly structuredOutput: boolean;
   readonly thinking?: OpenAiCompatibleThinkingType;
   readonly input: ProviderAssessmentInput;
@@ -163,7 +168,9 @@ async function requestAssessmentDraft(options: RequestAssessmentDraftInput): Pro
   const requestBody: Record<string, unknown> = {
     model: options.model,
     temperature: options.temperature,
-    max_tokens: options.maxTokens,
+    ...(options.nativeTerra
+      ? { max_completion_tokens: options.maxTokens, reasoning_effort: "none" }
+      : { max_tokens: options.maxTokens }),
     response_format: options.structuredOutput
       ? structuredAssessmentResponseFormat()
       : { type: "json_object" },
@@ -179,7 +186,7 @@ async function requestAssessmentDraft(options: RequestAssessmentDraftInput): Pro
     ],
   };
 
-  if (options.thinking !== undefined) {
+  if (!options.nativeTerra && options.thinking !== undefined) {
     requestBody.thinking = {
       type: options.thinking,
     };

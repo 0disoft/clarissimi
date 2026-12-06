@@ -354,64 +354,104 @@ test("shared sensitive keys keep OAuth and session credentials out of provider r
   );
 });
 
-test("uses strict structured output for the supported OpenAI release-smoke model", async () => {
+for (const model of ["gpt-4.1-mini", "gpt-6.1-terra"]) {
+  test(`uses strict structured output for native OpenAI model ${model}`, async () => {
+    let requestBody;
+    const provider = createOpenAiCompatibleContributionDraftProvider({
+      model,
+      token: "unit-token",
+      temperature: 0.3,
+      maxTokens: 900,
+      ...(model === "gpt-6.1-terra" ? { thinking: "disabled" } : {}),
+      fetch: async (_url, init) => {
+        requestBody = JSON.parse(init.body);
+        return jsonResponse({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  contributionType: "test",
+                  affectedArea: "parser coverage",
+                  impactLevel: "medium",
+                  evidenceSummary: "Added parser regression coverage.",
+                  claimEvidenceRefIndexes: {
+                    evidenceSummary: [0, 1],
+                    publicRecognitionText: [0, 1],
+                  },
+                  suggestedBadge: "Regression Shield",
+                  publicRecognitionText: "Added parser regression coverage.",
+                  confidence: 0.82,
+                }),
+              },
+            },
+          ],
+        });
+      },
+    });
+
+    const assessment = await provider.createAssessment({
+      contributor,
+      preparedEvidence: preparedEvidence(),
+    });
+    assert.equal(assessment.maintainerApprovalStatus, "draft");
+    assert.deepEqual(assessment.claimEvidenceLinks, [
+      {
+        field: "evidenceSummary",
+        text: "Added parser regression coverage.",
+        evidenceRefIndexes: [0, 1],
+      },
+      {
+        field: "publicRecognitionText",
+        text: "Added parser regression coverage.",
+        evidenceRefIndexes: [0, 1],
+      },
+    ]);
+    assert.equal(requestBody.response_format.type, "json_schema");
+    assert.equal(requestBody.temperature, 0.3);
+    assert.equal(requestBody.thinking, undefined);
+    if (model === "gpt-6.1-terra") {
+      assert.equal(requestBody.max_completion_tokens, 900);
+      assert.equal(requestBody.reasoning_effort, "none");
+      assert.equal(requestBody.max_tokens, undefined);
+    } else {
+      assert.equal(requestBody.max_tokens, 900);
+      assert.equal(requestBody.max_completion_tokens, undefined);
+      assert.equal(requestBody.reasoning_effort, undefined);
+    }
+    assert.equal(requestBody.response_format.json_schema.strict, true);
+    assert.equal(
+      requestBody.response_format.json_schema.schema.properties.claimEvidenceRefIndexes.type,
+      "object",
+    );
+    assert.equal(
+      requestBody.response_format.json_schema.schema.required.includes("claimEvidenceRefIndexes"),
+      true,
+    );
+  });
+}
+
+test("keeps the compatible request format for Terra on a third-party endpoint", async () => {
   let requestBody;
   const provider = createOpenAiCompatibleContributionDraftProvider({
-    model: "gpt-4.1-mini",
+    endpoint: "https://provider.example.com/v1/chat/completions",
+    model: "gpt-6.1-terra",
     token: "unit-token",
+    thinking: "disabled",
     fetch: async (_url, init) => {
       requestBody = JSON.parse(init.body);
-      return jsonResponse({
-        choices: [
-          {
-            message: {
-              content: JSON.stringify({
-                contributionType: "test",
-                affectedArea: "parser coverage",
-                impactLevel: "medium",
-                evidenceSummary: "Added parser regression coverage.",
-                claimEvidenceRefIndexes: {
-                  evidenceSummary: [0, 1],
-                  publicRecognitionText: [0, 1],
-                },
-                suggestedBadge: "Regression Shield",
-                publicRecognitionText: "Added parser regression coverage.",
-                confidence: 0.82,
-              }),
-            },
-          },
-        ],
-      });
+      return new Response(null, { status: 400 });
     },
   });
 
-  const assessment = await provider.createAssessment({
-    contributor,
-    preparedEvidence: preparedEvidence(),
-  });
-  assert.equal(assessment.maintainerApprovalStatus, "draft");
-  assert.deepEqual(assessment.claimEvidenceLinks, [
-    {
-      field: "evidenceSummary",
-      text: "Added parser regression coverage.",
-      evidenceRefIndexes: [0, 1],
-    },
-    {
-      field: "publicRecognitionText",
-      text: "Added parser regression coverage.",
-      evidenceRefIndexes: [0, 1],
-    },
-  ]);
-  assert.equal(requestBody.response_format.type, "json_schema");
-  assert.equal(requestBody.response_format.json_schema.strict, true);
-  assert.equal(
-    requestBody.response_format.json_schema.schema.properties.claimEvidenceRefIndexes.type,
-    "object",
+  await assert.rejects(
+    () => provider.createAssessment({ contributor, preparedEvidence: preparedEvidence() }),
+    { code: "http_error" },
   );
-  assert.equal(
-    requestBody.response_format.json_schema.schema.required.includes("claimEvidenceRefIndexes"),
-    true,
-  );
+  assert.deepEqual(requestBody.response_format, { type: "json_object" });
+  assert.deepEqual(requestBody.thinking, { type: "disabled" });
+  assert.equal(requestBody.max_tokens, 1200);
+  assert.equal(requestBody.max_completion_tokens, undefined);
+  assert.equal(requestBody.reasoning_effort, undefined);
 });
 
 test("rejects an otherwise valid provider draft without claim evidence links", async () => {

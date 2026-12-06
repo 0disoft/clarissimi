@@ -12,7 +12,7 @@ const usageText = [
   "  pnpm run hosted-live-provider-smoke -- --model <provider-model> [--endpoint <chat-completions-url>] [--thinking <mode>] [--evidence-id <32-hex>] [--repo <owner/name>] [--ref <git-ref>]",
   "",
   "Examples:",
-  "  pnpm run hosted-live-provider-smoke -- --model gpt-4.1-mini",
+  "  pnpm run hosted-live-provider-smoke -- --model gpt-6.1-terra",
   "  pnpm run hosted-live-provider-smoke -- --model minimax-m3 --endpoint https://example.com/v1/chat/completions --thinking disabled",
   "",
   "The script checks only that the repository secret name exists. It never reads or prints the secret value.",

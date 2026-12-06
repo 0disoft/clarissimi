@@ -679,7 +679,7 @@ After `CLARISSIMI_PROVIDER_TOKEN` is configured as a repository secret, run the 
 from a maintainer shell without printing the token value:
 
 ```powershell
-pnpm run hosted-live-provider-smoke -- --model gpt-4.1-mini
+pnpm run hosted-live-provider-smoke -- --model gpt-6.1-terra
 ```
 
 To configure the repository secret from an existing maintainer-owned environment variable without

@@ -5780,6 +5780,7 @@ var NON_PUBLIC_IPV6_SUBNETS = createIpv6Subnets();
 var DEFAULT_PROVIDER_ID2 = "openai-compatible";
 var DEFAULT_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 var OPENAI_STRUCTURED_OUTPUT_MODEL = /^gpt-4\.1-mini(?:-\d{4}-\d{2}-\d{2})?$/;
+var OPENAI_TERRA_MODEL = /^gpt-6\.1-terra(?:-\d{4}-\d{2}-\d{2})?$/;
 var DEFAULT_TEMPERATURE = 0.2;
 var DEFAULT_MAX_TOKENS = 1200;
 var DEFAULT_REQUEST_TIMEOUT_MS3 = 12e4;
@@ -5811,7 +5812,9 @@ function createOpenAiCompatibleContributionDraftProvider(options) {
   const timeoutMs = positiveIntegerOption3(options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS3, "timeoutMs");
   const maxResponseBytes = positiveIntegerOption3(options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES3, "maxResponseBytes");
   const thinking = optionalEnumOption(options.thinking, THINKING_TYPES, "thinking");
-  const structuredOutput = endpoint.href === DEFAULT_ENDPOINT && OPENAI_STRUCTURED_OUTPUT_MODEL.test(model);
+  const nativeOpenAi = endpoint.href === DEFAULT_ENDPOINT;
+  const nativeTerra = nativeOpenAi && OPENAI_TERRA_MODEL.test(model);
+  const structuredOutput = nativeTerra || nativeOpenAi && OPENAI_STRUCTURED_OUTPUT_MODEL.test(model);
   return {
     id: options.id ?? DEFAULT_PROVIDER_ID2,
     async createAssessment(input) {
@@ -5830,6 +5833,7 @@ function createOpenAiCompatibleContributionDraftProvider(options) {
         timeoutMs,
         maxResponseBytes,
         input,
+        nativeTerra,
         structuredOutput,
         ...fetchImpl === void 0 ? {} : { fetchImpl },
         ...thinking === void 0 ? {} : { thinking }
@@ -5851,7 +5855,7 @@ async function requestAssessmentDraft(options) {
   const requestBody = {
     model: options.model,
     temperature: options.temperature,
-    max_tokens: options.maxTokens,
+    ...options.nativeTerra ? { max_completion_tokens: options.maxTokens, reasoning_effort: "none" } : { max_tokens: options.maxTokens },
     response_format: options.structuredOutput ? structuredAssessmentResponseFormat() : { type: "json_object" },
     messages: [
       {
@@ -5864,7 +5868,7 @@ async function requestAssessmentDraft(options) {
       }
     ]
   };
-  if (options.thinking !== void 0) {
+  if (!options.nativeTerra && options.thinking !== void 0) {
     requestBody.thinking = {
       type: options.thinking
     };

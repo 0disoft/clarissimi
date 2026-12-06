@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 
-import { writeStagedFilesToRepository, type ProposalBranchWriterInput } from "./branch-writer.js";
 import {
   assertChangedFilesAreOwned,
   assertCommittedFilesMatchManifest,
@@ -8,6 +7,7 @@ import {
   readChangedFiles,
   restoreOwnedPaths,
 } from "./branch-writer-support.js";
+import { writeStagedRepositoryFiles } from "./repository-output.js";
 import type { ProposalOutputStagingManifest } from "./staging.js";
 
 const commitAuthorName = "Clarissimi Bot";
@@ -68,14 +68,8 @@ export async function createDirectCommit(input: DirectCommitInput): Promise<Dire
     );
   }
 
-  const writerInput: ProposalBranchWriterInput = {
-    repositoryDir: input.repositoryDir,
-    stagedOutputDir: input.stagedOutputDir,
-    manifest: input.manifest,
-    baseBranch: input.targetBranch,
-  };
   try {
-    await writeStagedFilesToRepository(writerInput);
+    await writeStagedRepositoryFiles(input);
     await git(input.repositoryDir, ["add", "--", ...input.manifest.files.map((file) => file.path)]);
 
     const commitCreated = await hasCachedChanges(input.repositoryDir);

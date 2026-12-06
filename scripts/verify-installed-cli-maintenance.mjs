@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -198,7 +198,7 @@ async function verifyInstalledReleaseReview(invoke, cwd, fixture, ledgerPath, le
   const selected = [...scope, "--select", pick.selectionToken];
   const staged = await invoke("release-plan", selected, 0, ["--import", fixture]);
   assert.deepEqual(staged.stagedDraftPaths.map(dirname), [
-    join(secondRoot, ".clarissimi", "drafts"),
+    await realpath(join(secondRoot, ".clarissimi", "drafts")),
   ]);
   const draft = JSON.parse(await readFile(staged.stagedDraftPaths[0], "utf8"));
   assert.equal(draft.contributor.id, "22");

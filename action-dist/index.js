@@ -583,8 +583,8 @@ var commitAuthorName = "Clarissimi Bot";
 var commitAuthorEmail = "clarissimi-bot@users.noreply.github.com";
 var DirectCommitError = class extends Error {
   code;
-  constructor(code, message) {
-    super(message);
+  constructor(code, message, options) {
+    super(message, options);
     this.name = "DirectCommitError";
     this.code = code;
   }
@@ -651,21 +651,23 @@ async function publishDirectCommit(input) {
   }
   if (input.commit.commitCreated) {
     const targetRef = `refs/heads/${input.commit.targetBranch}`;
-    const remoteHead = await git3(input.repositoryDir, [
-      "ls-remote",
-      "--refs",
-      remoteName,
-      targetRef
-    ]);
-    if (remoteHead !== `${input.commit.baseCommitSha}	${targetRef}`) {
-      throw new DirectCommitError("remote_base_mismatch", "Direct commit publishing requires the existing remote target branch to match the captured base commit. Rebuild from the current target branch; the local commit was preserved for inspection.");
+    const publishedRef = `${currentSha}	${targetRef}`;
+    const readRemoteHead = () => git3(input.repositoryDir, ["ls-remote", "--refs", remoteName, targetRef]);
+    const remoteHead = await readRemoteHead();
+    if (remoteHead !== publishedRef) {
+      if (remoteHead !== `${input.commit.baseCommitSha}	${targetRef}`) {
+        throw new DirectCommitError("remote_base_mismatch", "Direct commit publishing requires the existing remote target branch to match the captured base commit. Rebuild from the current target branch; the local commit was preserved for inspection.");
+      }
+      try {
+        await git3(input.repositoryDir, ["push", remoteName, `${currentSha}:${targetRef}`]);
+      } catch (pushError) {
+        const confirmedHead = await readRemoteHead().catch((verificationError) => {
+          throw new DirectCommitError("git_command_failed", `Git push did not confirm publication of ${currentSha} and the remote branch could not be checked. The local commit was preserved; verify the remote branch before retrying.`, { cause: new AggregateError([pushError, verificationError]) });
+        });
+        if (confirmedHead !== publishedRef)
+          throw pushError;
+      }
     }
-    await git3(input.repositoryDir, [
-      "push",
-      remoteName,
-      // HEAD may move after preflight; publish only the verified commit.
-      `${currentSha}:${targetRef}`
-    ]);
   }
   return {
     remoteName,

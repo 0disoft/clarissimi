@@ -277,6 +277,46 @@ test("publishes the verified commit when HEAD advances after preflight", async (
   });
 });
 
+test("confirms a direct commit after Git loses its push acknowledgement", async (t) => {
+  await withRepository(async ({ repositoryDir, remoteDir, stagedOutputDir }) => {
+    const staging = await stageRecognition(stagedOutputDir);
+    const commit = await createDirectCommit({
+      repositoryDir,
+      stagedOutputDir,
+      manifest: staging.manifest,
+      targetBranch: "main",
+    });
+    const originalSpawn = childProcess.spawn;
+    let pushes = 0;
+    const spawnMock = t.mock.method(childProcess, "spawn", (command, args, options) => {
+      if (command === "git" && args[0] === "push" && options.cwd === repositoryDir) {
+        pushes += 1;
+        const pushed = spawnSync(command, args, { cwd: repositoryDir, encoding: "utf8" });
+        assert.equal(pushed.status, 0, pushed.stderr);
+        return originalSpawn(
+          process.execPath,
+          ["-e", 'console.error("push acknowledgement lost"); process.exitCode = 1;'],
+          options,
+        );
+      }
+      return originalSpawn(command, args, options);
+    });
+    syncBuiltinESMExports();
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const published = await publishDirectCommit({ repositoryDir, commit });
+        assert.equal(published.pushed, true);
+        assert.equal(published.commitSha, commit.commitSha);
+      }
+    } finally {
+      spawnMock.mock.restore();
+      syncBuiltinESMExports();
+    }
+    assert.equal(pushes, 1);
+    assert.equal(await git(remoteDir, ["rev-parse", "refs/heads/main"]), commit.commitSha);
+  });
+});
+
 test("keeps fast-forward rejection if the remote advances after the base check", async (t) => {
   await withRepository(async ({ repositoryDir, remoteDir, stagedOutputDir }) => {
     const staging = await stageRecognition(stagedOutputDir);

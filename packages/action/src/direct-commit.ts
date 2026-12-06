@@ -48,8 +48,8 @@ export interface DirectCommitPublishResult {
 export class DirectCommitError extends Error {
   readonly code: string;
 
-  constructor(code: string, message: string) {
-    super(message);
+  constructor(code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "DirectCommitError";
     this.code = code;
   }
@@ -175,24 +175,32 @@ export async function publishDirectCommit(
 
   if (input.commit.commitCreated) {
     const targetRef = `refs/heads/${input.commit.targetBranch}`;
-    const remoteHead = await git(input.repositoryDir, [
-      "ls-remote",
-      "--refs",
-      remoteName,
-      targetRef,
-    ]);
-    if (remoteHead !== `${input.commit.baseCommitSha}\t${targetRef}`) {
-      throw new DirectCommitError(
-        "remote_base_mismatch",
-        "Direct commit publishing requires the existing remote target branch to match the captured base commit. Rebuild from the current target branch; the local commit was preserved for inspection.",
-      );
+    const publishedRef = `${currentSha}\t${targetRef}`;
+    const readRemoteHead = () =>
+      git(input.repositoryDir, ["ls-remote", "--refs", remoteName, targetRef]);
+    const remoteHead = await readRemoteHead();
+    if (remoteHead !== publishedRef) {
+      if (remoteHead !== `${input.commit.baseCommitSha}\t${targetRef}`) {
+        throw new DirectCommitError(
+          "remote_base_mismatch",
+          "Direct commit publishing requires the existing remote target branch to match the captured base commit. Rebuild from the current target branch; the local commit was preserved for inspection.",
+        );
+      }
+      try {
+        // HEAD may move after preflight; publish only the verified commit.
+        await git(input.repositoryDir, ["push", remoteName, `${currentSha}:${targetRef}`]);
+      } catch (pushError) {
+        // A failed acknowledgement can leave the verified commit on the remote.
+        const confirmedHead = await readRemoteHead().catch((verificationError: unknown) => {
+          throw new DirectCommitError(
+            "git_command_failed",
+            `Git push did not confirm publication of ${currentSha} and the remote branch could not be checked. The local commit was preserved; verify the remote branch before retrying.`,
+            { cause: new AggregateError([pushError, verificationError]) },
+          );
+        });
+        if (confirmedHead !== publishedRef) throw pushError;
+      }
     }
-    await git(input.repositoryDir, [
-      "push",
-      remoteName,
-      // HEAD may move after preflight; publish only the verified commit.
-      `${currentSha}:${targetRef}`,
-    ]);
   }
 
   return {

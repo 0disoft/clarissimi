@@ -41,6 +41,7 @@ export interface LiveGitHubClient {
   getIssue?(input: {
     readonly repository: string;
     readonly issueNumber: number;
+    readonly publicOnly?: boolean;
   }): Promise<LiveGitHubIssue>;
 }
 

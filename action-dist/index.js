@@ -792,7 +792,7 @@ function createGitHubApiClient(options = {}) {
       return response.map(parseReview);
     },
     async getIssue(input) {
-      const response = await requestJson(fetchImpl, options.token, `${apiUrl}/repos/${input.repository}/issues/${input.issueNumber}`, timeoutMs, maxResponseBytes);
+      const response = await requestJson(fetchImpl, input.publicOnly === true ? void 0 : options.token, `${apiUrl}/repos/${input.repository}/issues/${input.issueNumber}`, timeoutMs, maxResponseBytes);
       return parseIssue(response);
     }
   };
@@ -2753,7 +2753,7 @@ async function discoverContributorCandidates(input) {
     const repository = separator === 0 ? input.lookup.repository : reference.id.slice(0, separator);
     const issueNumber = Number(reference.id.slice(separator + 1));
     try {
-      const issue = await input.client.getIssue({ repository, issueNumber });
+      const issue = await input.client.getIssue({ repository, issueNumber, publicOnly: true });
       if (issue.isPullRequest)
         continue;
       if (issue.number !== issueNumber) {

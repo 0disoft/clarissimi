@@ -121,7 +121,7 @@ export async function discoverContributorCandidates(input: CandidateInput) {
     const repository = separator === 0 ? input.lookup.repository : reference.id.slice(0, separator);
     const issueNumber = Number(reference.id.slice(separator + 1));
     try {
-      const issue = await input.client.getIssue({ repository, issueNumber });
+      const issue = await input.client.getIssue({ repository, issueNumber, publicOnly: true });
       if (issue.isPullRequest) continue;
       if (issue.number !== issueNumber) {
         candidateIssueLookupsUnavailable += 1;

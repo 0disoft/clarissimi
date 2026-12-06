@@ -185,6 +185,50 @@ test("bounded API client parses submitted reviews and distinguishes issue endpoi
   assert.match(requests[1], /\/issues\/7$/);
 });
 
+test("live recognition resolves PR-linked issues without privileged GitHub access", async () => {
+  const requests = new Map();
+  const api = createGitHubApiClient({
+    token: "test-token",
+    fetch: async (input, init) => {
+      const path = new URL(input).pathname;
+      requests.set(path, new Headers(init.headers).has("Authorization"));
+      if (path === "/repos/sample/project/pulls/42") {
+        return Response.json({
+          number: 42,
+          title: "Fix parser",
+          body: "Closes #7 and other/project#8.",
+          html_url: "https://github.com/sample/project/pull/42",
+          merged_at: "2026-07-08T00:00:00Z",
+          user: author,
+        });
+      }
+      if (path === "/repos/sample/project/issues/7") {
+        return Response.json({
+          number: 7,
+          title: "Public parser report",
+          html_url: "https://github.com/sample/project/issues/7",
+          user: reporter,
+        });
+      }
+      if (path === "/repos/other/project/issues/8") {
+        return new Response(null, { status: 404 });
+      }
+      return Response.json([]);
+    },
+  });
+
+  const result = await collect(api);
+  assert.equal(requests.get("/repos/sample/project/pulls/42"), true);
+  assert.equal(requests.get("/repos/sample/project/issues/7"), false);
+  assert.equal(requests.get("/repos/other/project/issues/8"), false);
+  assert.equal(result.collectionCoverage.candidateIssueLookupsUnavailable, 1);
+  assert.deepEqual(
+    result.contributorCandidates.map(({ contributor, roles }) => [contributor.id, roles]),
+    [["3", ["issue_reporter"]]],
+  );
+  assert.equal(result.evidence.items.find(({ id }) => id === "other/project#8").excerpt, undefined);
+});
+
 test("GitHub REST merge timestamps normalize to the shared canonical source contract", async () => {
   const result = await collect(
     client({

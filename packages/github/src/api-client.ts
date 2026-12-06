@@ -125,7 +125,7 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
     async getIssue(input): Promise<LiveGitHubIssue> {
       const response = await requestJson(
         fetchImpl,
-        options.token,
+        input.publicOnly === true ? undefined : options.token,
         `${apiUrl}/repos/${input.repository}/issues/${input.issueNumber}`,
         timeoutMs,
         maxResponseBytes,

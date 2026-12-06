@@ -167,7 +167,17 @@ export async function withFileLock<T>(
     | { readonly ok: true; readonly value: T }
     | { readonly ok: false; readonly error: unknown };
   try {
-    await retryTransientFileOperation(() => handle.writeFile(owner, "utf8"), options);
+    const bytes = Buffer.from(owner, "utf8");
+    let offset = 0;
+    while (offset < bytes.length) {
+      // A failed write may have advanced the handle. Retry at the same explicit position.
+      const { bytesWritten } = await retryTransientFileOperation(
+        () => handle.write(bytes, offset, bytes.length - offset, offset),
+        options,
+      );
+      if (bytesWritten === 0) throw new Error(`Could not write file lock ownership: ${path}.`);
+      offset += bytesWritten;
+    }
     ownerWritten = true;
     outcome = { ok: true, value: await task() };
   } catch (error) {

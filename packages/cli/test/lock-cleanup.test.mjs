@@ -25,7 +25,7 @@ for (const cleanupStage of ["close", "read-owner", "changed-owner"]) {
                 openFile: async (...args) => {
                   const handle = await open(...args);
                   return {
-                    writeFile: (...writeArgs) => handle.writeFile(...writeArgs),
+                    write: (...writeArgs) => handle.write(...writeArgs),
                     close: async () => {
                       await handle.close();
                       handleClosed = true;
@@ -80,3 +80,43 @@ for (const cleanupStage of ["close", "read-owner", "changed-owner"]) {
     });
   }
 }
+
+test("file lock owner writes retry a partial failure at the original file position", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "clarissimi-lock-retry-"));
+  try {
+    const lock = join(dir, "ledger.lock");
+    const offsets = [];
+    const result = await withFileLock(
+      lock,
+      async () => {
+        assert.equal(JSON.parse(await readFile(lock, "utf8")).pid, process.pid);
+        return "completed";
+      },
+      {
+        platform: "win32",
+        retryDelaysMs: [1],
+        wait: async () => {},
+        openFile: async (...args) => {
+          const handle = await open(...args);
+          return {
+            async write(bytes, offset, length, position) {
+              offsets.push(position);
+              if (offsets.length === 1) {
+                await handle.write(bytes, offset, 6, position);
+                throw Object.assign(new Error("Transient owner write failure."), { code: "EBUSY" });
+              }
+              return handle.write(bytes, offset, offsets.length === 2 ? 6 : length, position);
+            },
+            close: () => handle.close(),
+          };
+        },
+      },
+    );
+
+    assert.equal(result, "completed");
+    assert.deepEqual(offsets, [0, 0, 6]);
+    assert.deepEqual(await readdir(dir), []);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

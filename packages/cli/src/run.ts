@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 
 import { checkExternalDraftApproval, createDraftApprovalSnapshot } from "@clarissimi/core";
 import {
@@ -10,17 +10,16 @@ import {
   DRAFTS_DIR_PATH,
   RendererValidationError,
   STATIC_DATA_JSON_PATH,
-  appendPublicContributionRecord,
   assertUniqueContributionRecords,
   draftReviewFilename,
   parseContributionsJsonl,
+  planRecognitionOutputs,
   renderContributorsJson,
   renderContributorsMarkdown,
   renderContributorPage,
   renderContributionsJsonl,
   renderDraftReviewJson,
   renderPrettyJson,
-  renderRecognitionOutputs,
   renderStaticContributionsJson,
   toDraftReviewRecord,
 } from "@clarissimi/renderers";
@@ -46,10 +45,14 @@ import {
 import { renderShellCompletion } from "./completion.js";
 import { CliConfigError, validateConfigFile } from "./config.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
+import { runExportAllContributors } from "./export-all-contributors.js";
 import { recognizeFixture, recognizeGitHubFixture } from "./fixture.js";
 import { runRecognizeLive } from "./recognize-live.js";
-import { runReviewDrafts } from "./review-batch.js";
-import { planRenderedOutputs } from "./output-plan.js";
+import { runRecognizeCandidates } from "./recognize-candidates.js";
+import { runReleaseNotes } from "./release-notes.js";
+import { runReleasePlan } from "./release-plan.js";
+import { runRenderReview, runReviewDrafts } from "./review-batch.js";
+import { compareRecognitionOutputs, planRenderedOutputs } from "./output-plan.js";
 import { resolveMarkdownSummary, resolveIncludeAutomationContributors } from "./output-options.js";
 import {
   canonicalFilePath,
@@ -76,7 +79,8 @@ import {
   CliLedgerValidationError,
   assertLedgerDirectoryParents,
   assertLedgerFilePath,
-  readLedgerRecords,
+  readIndexedLedger,
+  type ReadIndexedLedger,
   readLedgerText,
   withLedgerOutputLocks,
 } from "./ledger.js";
@@ -86,6 +90,7 @@ import {
   pathKey,
   pathsReferToSameFile,
 } from "./paths.js";
+import { runWorkspaceStatus } from "./workspace-status.js";
 
 export async function runCli(argv: readonly string[], io: CliIo): Promise<CliExitCode> {
   let args: ParsedArgs | undefined;
@@ -120,8 +125,16 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<CliExi
         return await runValidateLedger(args, io);
       case "recognize":
         return await runRecognize(args, io);
+      case "recognize-candidates":
+        return await runRecognizeCandidates(args, io);
+      case "release-plan":
+        return await runReleasePlan(args, io);
+      case "release-notes":
+        return await runReleaseNotes(args, io);
       case "review-drafts":
         return await runReviewDrafts(args, io);
+      case "render-review":
+        return await runRenderReview(args, io);
       case "stage-draft":
         return await runStageDraft(args, io);
       case "approve-draft":
@@ -130,6 +143,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<CliExi
         return await runImportDraft(args, io);
       case "rebuild":
         return await runRebuild(args, io);
+      case "export-all-contributors":
+        return await runExportAllContributors(args, io);
+      case "workspace-status":
+        return await runWorkspaceStatus(args, io);
       case "render-page":
         return await runRenderPage(args, io);
       case "analytics":
@@ -172,7 +189,7 @@ function validateFlags(args: ParsedArgs): void {
   const specs: readonly CliFlagSpec[] =
     args.command === undefined ? CLI_GLOBAL_FLAGS : (findCliCommandSpec(args.command)?.flags ?? []);
   for (const spec of specs) {
-    if (!args.flags.has(spec.name)) {
+    if (!args.flags.has(spec.name) || spec.repeatable) {
       continue;
     }
     if (spec.valueLabel === undefined) {
@@ -266,7 +283,19 @@ async function runRecognize(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
     throw new CliUsageError(positionalError);
   }
 
-  if (["pr", "repo", "prs", "drafts-dir", "allow-partial"].some((flag) => args.flags.has(flag))) {
+  if (
+    [
+      "pr",
+      "repo",
+      "prs",
+      "drafts-dir",
+      "allow-partial",
+      "candidate",
+      "progress",
+      "resume",
+      "retry-provider",
+    ].some((flag) => args.flags.has(flag))
+  ) {
     return runRecognizeLive(args, io);
   }
 
@@ -574,19 +603,21 @@ async function runImportDraft(args: ParsedArgs, io: CliIo): Promise<CliExitCode>
     const recordCount = await withLedgerOutputLocks(
       ledgerPath,
       outputDirectory === undefined ? undefined : join(outputDirectory, CONTRIBUTIONS_JSONL_PATH),
-      async () => {
+      async (readLedger) => {
         if (pathKey(await canonicalFilePath(requestedLedgerPath)) !== pathKey(ledgerPath)) {
           throw new Error("Selected ledger path changed while acquiring its lock.");
         }
         if ((await fileExists(ledgerPath)) && (await stat(ledgerPath)).nlink > 1) {
           throw new Error("Cannot atomically replace a ledger with multiple hard links.");
         }
-        const existingRecords = await readLedgerRecords(ledgerPath, { allowMissing: true });
-        const nextRecords = appendPublicContributionRecord(existingRecords, validation.value);
-        const outputs = renderRecognitionOutputs(nextRecords, {
-          summary: resolveMarkdownSummary(args, config),
-          includeAutomationContributors: resolveIncludeAutomationContributors(args, config),
-        });
+        const { outputs, recordCount } = planRecognitionOutputs(
+          await readLedger({ allowMissing: true }),
+          [validation.value],
+          {
+            summary: resolveMarkdownSummary(args, config),
+            includeAutomationContributors: resolveIncludeAutomationContributors(args, config),
+          },
+        );
         const files = new Map<string, string>();
         if (outputDirectory !== undefined) {
           const plan = await planRenderedOutputs(outputDirectory, ledgerPath, outputs);
@@ -607,7 +638,7 @@ async function runImportDraft(args: ParsedArgs, io: CliIo): Promise<CliExitCode>
           }
         }
         await writeTextFilesAtomically(entries, ledgerPath);
-        return nextRecords.length;
+        return recordCount;
       },
     );
 
@@ -736,41 +767,40 @@ async function runRebuild(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
     }
     const configResult = await validateConfigFile(io.cwd, getStringFlag(args, "config"));
     const config = configResult.config;
-    const rebuild = async (): Promise<{
+    const rebuild = async (
+      readLedger: ReadIndexedLedger = (options) => readIndexedLedger(ledgerPath, options),
+    ): Promise<{
       readonly recordCount: number;
       readonly checkedFiles: readonly string[];
       readonly staleFiles: readonly string[];
     }> => {
-      const ledgerText = await readLedgerText(ledgerPath, {
+      const ledger = await readLedger({
         allowMissing: outDir === undefined && !args.flags.has("ledger"),
       });
-      const records = parseContributionsJsonl(ledgerText);
-      assertUniqueContributionRecords(records);
-      const outputs = renderRecognitionOutputs(records, {
+      const options = {
         summary: resolveMarkdownSummary(args, config),
         includeAutomationContributors: resolveIncludeAutomationContributors(args, config),
-      });
+      };
+      if (outDir !== undefined && check) {
+        const outputDirectory = resolveFromCwd(io.cwd, outDir);
+        return {
+          recordCount: ledger.records.length,
+          ...(await compareRecognitionOutputs(outputDirectory, ledgerPath, ledger, options)),
+        };
+      }
 
-      let checkedFiles: readonly string[] = [];
-      let staleFiles: readonly string[] = [];
+      const { outputs, recordCount } = planRecognitionOutputs(ledger, [], options);
       if (outDir !== undefined) {
         const outputDirectory = resolveFromCwd(io.cwd, outDir);
-        const plan = await planRenderedOutputs(outputDirectory, ledgerPath, outputs, !check);
-        if (check) {
-          checkedFiles = plan.entries.map((entry) =>
-            relative(outputDirectory, entry.path).replaceAll("\\", "/"),
-          );
-          staleFiles = await findStaleRenderedOutputs(plan.entries, outputDirectory);
-        } else {
-          await assertConfigIsSeparateFromOutputs(
-            io.cwd,
-            configResult.path,
-            plan.entries.map((entry) => entry.path),
-          );
-          await writeTextFilesAtomically(plan.entries, plan.commitPointPath);
-        }
+        const plan = await planRenderedOutputs(outputDirectory, ledgerPath, outputs);
+        await assertConfigIsSeparateFromOutputs(
+          io.cwd,
+          configResult.path,
+          plan.entries.map((entry) => entry.path),
+        );
+        await writeTextFilesAtomically(plan.entries, plan.commitPointPath);
       }
-      return { recordCount: records.length, checkedFiles, staleFiles };
+      return { recordCount, checkedFiles: [], staleFiles: [] };
     };
     const result =
       outDir === undefined
@@ -902,18 +932,4 @@ function rejectUnexpectedPositionals(args: ParsedArgs, command: string): string 
   }
 
   return `${command} does not accept positional arguments: ${args.positionals.join(" ")}`;
-}
-
-async function findStaleRenderedOutputs(
-  entries: readonly { readonly path: string; readonly value: string }[],
-  outDir: string,
-): Promise<readonly string[]> {
-  const staleFiles: string[] = [];
-  for (const entry of entries) {
-    const current = (await fileExists(entry.path)) ? await readTextFile(entry.path) : undefined;
-    if (current !== entry.value) {
-      staleFiles.push(relative(outDir, entry.path).replaceAll("\\", "/"));
-    }
-  }
-  return staleFiles;
 }

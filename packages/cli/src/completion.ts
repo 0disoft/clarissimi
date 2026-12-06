@@ -224,7 +224,7 @@ function formatFlagNames(command: CliCommandSpec): string {
 }
 
 function renderZshFlag(flag: CliFlagSpec): string {
-  const prefix = `--${flag.name}[${flag.description}]`;
+  const prefix = `${flag.repeatable ? "*" : ""}--${flag.name}[${flag.description}]`;
   if (flag.values !== undefined) {
     return `${prefix}:${flag.valueLabel ?? "value"}:(${flag.values.join(" ")})`;
   }

@@ -386,10 +386,13 @@ async function assertWorkspacePackagePackDryRuns() {
   ];
 
   for (const packageInfo of packages) {
+    const packArgs = ["--filter", `@clarissimi/${packageInfo.dir}`, "pack", "--dry-run", "--json"];
+    // Windows installations can expose only a .cmd shim. These arguments come from the fixed list above.
+    const windows = process.platform === "win32";
     await runJsonCommand({
       name: `Package pack dry-run ${packageInfo.dir}`,
-      command: "pnpm",
-      args: ["--filter", `@clarissimi/${packageInfo.dir}`, "pack", "--dry-run", "--json"],
+      command: windows ? "cmd.exe" : "pnpm",
+      args: windows ? ["/d", "/c", "pnpm", ...packArgs] : packArgs,
       expectExitCode: 0,
       validate(output) {
         validatePackagePackDryRun(output, packageInfo);

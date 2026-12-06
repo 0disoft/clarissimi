@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 
 import { checkExternalDraftApproval } from "@clarissimi/core";
 
 import { runCli } from "../dist/index.js";
+import { stageResumableBatch } from "../dist/live-progress.js";
 
 const repoFlags = ["--repo", "sample/project", "--prs", "42,43"];
 
@@ -93,6 +103,89 @@ test("selected real PRs stage, review, approve and publish in one batch", async 
   });
 });
 
+test("explicit selection reviews only two pending drafts from a large inbox in v1 format", async () => {
+  await withTemp(async (cwd) => {
+    const staged = await stageBatch(cwd);
+    const [first, second] = staged.value.stagedDraftPaths;
+    const inbox = dirname(first);
+    const legacy = await run(["review-drafts", "--review", "legacy.json"], cwd);
+    assert.equal(legacy.code, 0, legacy.stdout);
+    assert.equal(legacy.value.manifest.schemaVersion, "clarissimi.review-batch/v1");
+
+    for (let index = 0; index < 24; index += 1)
+      await copyFile(first, join(inbox, `unselected-${index}.json`));
+    const overLimit = await run(["review-drafts", "--review", "all.json"], cwd);
+    assert.equal(overLimit.code, 1, overLimit.stdout);
+    assert.match(overLimit.value.message, /Repeat --draft/);
+    await writeFile(join(inbox, "malformed.json"), "invalid JSON");
+
+    const selected = await run(
+      [
+        "review-drafts",
+        "--review",
+        "review.json",
+        "--draft",
+        basename(second),
+        `--draft=${basename(first)}`,
+      ],
+      cwd,
+    );
+    assert.equal(selected.code, 0, selected.stdout);
+    assert.equal(selected.stderr, "");
+    assert.deepEqual(selected.value.manifest, legacy.value.manifest);
+    assert.equal(
+      await readFile(join(cwd, "review.json"), "utf8"),
+      await readFile(join(cwd, "legacy.json"), "utf8"),
+    );
+    await assert.rejects(readFile(join(cwd, ".clarissimi/contributions.jsonl")), {
+      code: "ENOENT",
+    });
+    const unselected = await readFile(join(inbox, "unselected-0.json"), "utf8");
+
+    const approved = await approve(cwd);
+    assert.equal(approved.code, 0, approved.stdout);
+    assert.equal(approved.value.imported, 2);
+    assert.equal(await readFile(join(inbox, "unselected-0.json"), "utf8"), unselected);
+    assert.equal(await readFile(join(inbox, "malformed.json"), "utf8"), "invalid JSON");
+
+    const alreadyApproved = await run(
+      ["review-drafts", "--review", "again.json", "--draft", basename(first)],
+      cwd,
+    );
+    assert.equal(alreadyApproved.code, 1, alreadyApproved.stdout);
+    assert.match(alreadyApproved.value.message, /already approved/);
+    await assert.rejects(readFile(join(cwd, "again.json")), { code: "ENOENT" });
+  });
+});
+
+test("invalid explicit draft selections fail before writing a manifest", async () => {
+  await withTemp(async (cwd) => {
+    const staged = await stageBatch(cwd);
+    const first = staged.value.stagedDraftPaths[0];
+    const filename = basename(first);
+    await mkdir(join(dirname(first), "directory.json"));
+    const cases = [
+      [["--draft"], /requires a value/],
+      [["--draft="], /cannot be empty/],
+      [["--draft", "../outside.json"], /JSON basename/],
+      [["--draft", "..\\outside.json"], /JSON basename/],
+      [["--draft", "draft.txt"], /JSON basename/],
+      [["--draft", filename, `--draft=${filename}`], /unique/],
+      [["--draft", "missing.json"], /was not found/],
+      [["--draft", "directory.json"], /regular file/],
+      [["--draft", filename, "--approve"], /omit --draft/],
+      [Array.from({ length: 26 }, (_, index) => `--draft=entry-${index}.json`), /1 to 25/],
+    ];
+    for (const [flags, message] of cases) {
+      const result = await run(["review-drafts", "--review", "review.json", ...flags], cwd);
+      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.stderr, "");
+      assert.match(result.value.message, message);
+      await assert.rejects(readFile(join(cwd, "review.json")), { code: "ENOENT" });
+    }
+  });
+});
+
 test("CLI surfaces other contributors as candidates and stages only the PR author's draft", async () => {
   await withTemp(async (cwd) => {
     const result = await run(
@@ -110,6 +203,177 @@ test("CLI surfaces other contributors as candidates and stages only the PR autho
     assert.equal(result.value.stagedDraftPaths.length, 1);
     assert.equal((await readdir(join(cwd, ".clarissimi/drafts"))).length, 1);
     assert.equal(result.value.publicOutputsRendered, false);
+  });
+});
+
+test("selected accounts stage one draft per PR and render the exact batch reviewed for approval", async () => {
+  await withTemp(async (cwd) => {
+    const api = githubApi(1, true, true);
+    const flags = ["recognize", "--repo", "sample/project", "--prs", "42", "--mode", "stage-draft"];
+    const author = await run(flags, cwd, api.fetch);
+    assert.equal(author.code, 0, author.stdout);
+    const [authorPath] = author.value.stagedDraftPaths;
+    assert.equal(basename(authorPath), "sample-project-merged_pull_request-42.json");
+    const authorContent = await readFile(authorPath, "utf8");
+    const staged = await run(
+      [...flags, "--candidate", "2", "--candidate=3", "--provider", "openai-compatible"],
+      cwd,
+      api.fetch,
+    );
+    assert.equal(staged.code, 0, staged.stdout);
+    assert.deepEqual(
+      staged.value.stagedCandidates.map(({ contributor, roles }) => [contributor.id, roles]),
+      [
+        ["2", ["reviewer"]],
+        ["3", ["reviewer", "issue_reporter"]],
+      ],
+    );
+    const [reviewerPath, reporterPath] = staged.value.stagedDraftPaths;
+    assert.deepEqual(
+      (await readdir(dirname(authorPath))).sort(),
+      [authorPath, reviewerPath, reporterPath].map((path) => basename(path)).sort(),
+    );
+    assert.equal(await readFile(authorPath, "utf8"), authorContent);
+    const reporterContent = await readFile(reporterPath, "utf8");
+    assert.doesNotMatch(reporterContent, /REVIEW_BODY_MARKER|ISSUE_BODY_MARKER|"excerpt"/);
+    const reporter = JSON.parse(reporterContent);
+    assert.equal(reporter.schemaVersion, JSON.parse(authorContent).schemaVersion);
+    assert.equal(reporter.maintainerApprovalStatus, "draft");
+    assert.equal(reporter.contributionType, "other");
+    assert.deepEqual(reporter.source, JSON.parse(authorContent).source);
+    assert.deepEqual(
+      reporter.evidenceRefs.map((ref) => ref.kind),
+      ["review", "issue"],
+    );
+    assert.deepEqual(
+      reporter.claimEvidenceLinks
+        .filter((link) => link.field === "publicRecognitionText")
+        .map((link) => link.evidenceRefIndexes),
+      [[0], [1]],
+    );
+    assert.match(reporter.publicRecognitionText, /review.*Reported an issue linked to PR #42\./);
+    await writeFile(
+      reporterPath,
+      JSON.stringify({ ...reporter, suggestedBadge: 'Reviewer & <em>"Reporter"</em>' }),
+    );
+
+    const review = await run(
+      [
+        "review-drafts",
+        "--review",
+        "review.json",
+        "--draft",
+        basename(reviewerPath),
+        "--draft",
+        basename(reporterPath),
+      ],
+      cwd,
+    );
+    assert.equal(review.code, 0, review.stdout);
+    assert.equal(review.value.manifest.schemaVersion, "clarissimi.review-batch/v1");
+    const manifestContent = await readFile(join(cwd, "review.json"), "utf8");
+    const pageArgs = ["render-review", "--review", "review.json", "--out", "review.html"];
+    const page = await run(pageArgs, cwd);
+    assert.equal(page.code, 0, page.stdout);
+    assert.equal(page.value.drafts, 2);
+    const html = await readFile(page.value.htmlPath, "utf8");
+    assert.match(html, /Proposed public wording/);
+    assert.match(html, /Evidence summary/);
+    assert.ok(html.includes(reporter.publicRecognitionText));
+    assert.ok(html.includes("Reviewer &amp; &lt;em&gt;&quot;Reporter&quot;&lt;/em&gt;"));
+    assert.match(html, /href="#draft-\d-evidence-2"/);
+    assert.match(html, /href="https:\/\/github\.com\/sample\/project\/issues\/7"/);
+    assert.match(
+      html,
+      /href="https:\/\/github\.com\/sample\/project\/pull\/42#pullrequestreview-102"/,
+    );
+    assert.match(html, /default-src 'none'/);
+    assert.doesNotMatch(html, /<script|<img|<em>|REVIEW_BODY_MARKER|ISSUE_BODY_MARKER/);
+    for (const entry of review.value.manifest.entries) {
+      assert.ok(html.includes(entry.filename));
+      assert.ok(html.includes(entry.contentSha256));
+    }
+    assert.equal(await readFile(join(cwd, "review.json"), "utf8"), manifestContent);
+    assert.equal((await run(pageArgs, cwd)).code, 7);
+    assert.equal(await readFile(page.value.htmlPath, "utf8"), html);
+    await assert.rejects(readFile(join(cwd, ".clarissimi/contributions.jsonl")), {
+      code: "ENOENT",
+    });
+
+    const approved = await approve(cwd);
+    assert.equal(approved.code, 0, approved.stdout);
+    const ledger = await readFile(join(cwd, ".clarissimi/contributions.jsonl"), "utf8");
+    assert.deepEqual(
+      ledger
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line).contributor.id)
+        .sort(),
+      ["2", "3"],
+    );
+    assert.equal(await readFile(authorPath, "utf8"), authorContent);
+    assert.equal((await run(["rebuild", "--out-dir", ".", "--check"], cwd)).code, 0);
+  });
+});
+
+test("candidate selection checks mode, duplicates, availability and existing drafts before staging", async () => {
+  await withTemp(async (cwd) => {
+    const base = ["recognize", "--repo", "sample/project"];
+    const stage = [...base, "--prs", "42", "--mode", "stage-draft"];
+    for (const flags of [
+      [...base, "--prs", "42", "--candidate", "2"],
+      [...base, "--prs", "42,43", "--mode", "stage-draft", "--candidate", "2"],
+      [...stage, "--progress", "progress.json", "--candidate", "2"],
+      [...stage, "--candidate", "2", "--candidate=2"],
+    ])
+      assert.equal((await run(flags, cwd)).code, 1);
+
+    const api = githubApi(1, true);
+    const unavailable = await run(
+      [...stage, "--candidate=2", "--candidate=123456"],
+      cwd,
+      api.fetch,
+    );
+    assert.equal(unavailable.code, 1);
+    assert.match(unavailable.value.message, /not found in the collected candidates/);
+    assert.deepEqual(await readdir(cwd), []);
+
+    const existing = await run([...stage, "--candidate=3"], cwd, api.fetch);
+    assert.equal(existing.code, 0, existing.stdout);
+    const [first] = existing.value.stagedDraftPaths;
+    const prior = await readFile(first, "utf8");
+    const conflict = await run([...stage, "--candidate=2", "--candidate=3"], cwd, api.fetch);
+    assert.equal(conflict.code, 7, conflict.stdout);
+    assert.deepEqual(await readdir(dirname(first)), [basename(first)]);
+    assert.equal(await readFile(first, "utf8"), prior);
+  });
+});
+
+test("HTML renders saved v1 reviews offline and rejects changed manifest assessments", async () => {
+  await withTemp(async (cwd) => {
+    const staged = await stageBatch(cwd);
+    assert.equal(staged.code, 0, staged.stdout);
+    const [legacyPath] = staged.value.stagedDraftPaths;
+    const legacyDraft = JSON.parse(await readFile(legacyPath, "utf8"));
+    delete legacyDraft.claimEvidenceLinks;
+    await writeFile(legacyPath, JSON.stringify(legacyDraft));
+    const review = await run(["review-drafts", "--review", "review.json"], cwd);
+    assert.equal(review.code, 0, review.stdout);
+    await rm(dirname(staged.value.stagedDraftPaths[0]), { recursive: true });
+    const pageArgs = ["render-review", "--review", "review.json", "--out"];
+    const saved = await run([...pageArgs, "saved.html"], cwd);
+    assert.equal(saved.code, 0, saved.stdout);
+    const html = await readFile(saved.value.htmlPath, "utf8");
+    assert.match(html, /No claim-level evidence links in this draft/);
+    assert.ok(html.includes(review.value.manifest.entries[0].contentSha256));
+
+    const changed = review.value.manifest;
+    changed.entries[0].assessment.suggestedBadge = "Changed badge";
+    await writeFile(join(cwd, "review.json"), JSON.stringify(changed));
+    const rejected = await run([...pageArgs, "rejected.html"], cwd);
+    assert.equal(rejected.code, 6, rejected.stdout);
+    assert.deepEqual(rejected.value.issueCodes, ["approval_snapshot_mismatch"]);
+    await assert.rejects(readFile(join(cwd, "rejected.html")), { code: "ENOENT" });
   });
 });
 
@@ -198,6 +462,146 @@ test("staging never overwrites an existing draft and reports already saved paths
   });
 });
 
+test("resumable recognition retries a transient read and skips a previously staged PR", async () => {
+  await withTemp(async (cwd) => {
+    const args = [
+      "recognize",
+      ...repoFlags,
+      "--mode",
+      "stage-draft",
+      "--progress",
+      "progress.json",
+      "--allow-partial",
+    ];
+    const progressPath = join(cwd, "progress.json");
+    const api = githubApi(101, true);
+    const attempts = new Map();
+    const first = await run(args, cwd, async (input, init) => {
+      const path = new URL(input).pathname;
+      attempts.set(path, (attempts.get(path) ?? 0) + 1);
+      if (path.endsWith("/pulls/43") || (path.endsWith("/pulls/42") && attempts.get(path) === 1))
+        return new Response(null, { status: 503 });
+      return api.fetch(input, init);
+    });
+    assert.equal(first.code, 4, first.stdout);
+    assert.equal(attempts.get("/repos/sample/project/pulls/42"), 2);
+    assert.equal(attempts.get("/repos/sample/project/pulls/43"), 2);
+    const initialProgress = await readFile(progressPath, "utf8");
+    const before = JSON.parse(initialProgress);
+    assert.deepEqual(
+      before.entries.map((entry) => entry.status),
+      ["staged", "pending"],
+    );
+    assert.equal(initialProgress.includes("Closes #7"), false);
+    assert.equal(initialProgress.includes("patchExcerpt"), false);
+    assert.ok(!("draft" in before.entries[0]));
+    const mismatch = await run(
+      [...args.filter((value) => value !== "--allow-partial"), "--resume"],
+      cwd,
+    );
+    assert.equal(mismatch.code, 1, mismatch.stdout);
+
+    const secondApi = githubApi();
+    const resumed = await run([...args, "--resume"], cwd, secondApi.fetch);
+    assert.equal(resumed.code, 0, resumed.stdout);
+    assert.deepEqual(
+      resumed.value.results.map(({ pullRequestNumber }) => pullRequestNumber),
+      [42, 43],
+    );
+    assert.equal(resumed.value.results[0].collectionCoverage.changedFilesOmittedAtLeast, 1);
+    assert.equal(resumed.value.results[1].collectionCoverage.changedFilesOmittedAtLeast, 0);
+    assert.ok(secondApi.requests.every((url) => !url.includes("/pulls/42")));
+    assert.equal((await run([...args, "--resume"], cwd)).code, 0);
+    await assert.rejects(readFile(join(cwd, ".clarissimi/contributions.jsonl")), {
+      code: "ENOENT",
+    });
+    await writeFile(resumed.value.stagedDraftPaths[0], "maintainer edit");
+    const drift = await run([...args, "--resume"], cwd);
+    assert.equal(drift.code, 1, drift.stdout);
+    assert.match(drift.value.message, /differs from saved progress/);
+    assert.equal(await readFile(resumed.value.stagedDraftPaths[0], "utf8"), "maintainer edit");
+  });
+});
+
+test("resume verifies a saved ready draft after an exclusive-write conflict", async () => {
+  await withTemp(async (cwd) => {
+    const args = ["recognize", "--repo", "sample/project", "--prs", "42", "--mode", "stage-draft"];
+    const existing = await run(args, cwd, githubApi().fetch);
+    assert.equal(existing.code, 0, existing.stdout);
+    const draftPath = existing.value.stagedDraftPaths[0];
+    await writeFile(draftPath, "existing draft");
+    const journalArgs = [...args, "--progress", "progress.json"];
+    const conflict = await run(journalArgs, cwd, githubApi().fetch);
+    assert.equal(conflict.code, 1, conflict.stdout);
+    const progressPath = join(cwd, "progress.json");
+    const {
+      entries: [receipt],
+    } = JSON.parse(await readFile(progressPath, "utf8"));
+    assert.equal(receipt.status, "ready");
+    assert.equal(await readFile(draftPath, "utf8"), "existing draft");
+    await rename(draftPath, `${draftPath}.backup`);
+    await writeFile(draftPath, receipt.draft);
+
+    const resumed = await run([...journalArgs, "--resume"], cwd);
+    assert.equal(resumed.code, 0, resumed.stdout);
+    assert.deepEqual(resumed.value.stagedDraftPaths, [draftPath]);
+    assert.equal(await readFile(draftPath, "utf8"), receipt.draft);
+    assert.equal(await readFile(`${draftPath}.backup`, "utf8"), "existing draft");
+    assert.equal(JSON.parse(await readFile(progressPath, "utf8")).entries[0].status, "staged");
+    assert.equal((await run(journalArgs, cwd)).code, 1);
+  });
+});
+
+test("an uncertain provider call requires explicit retry before any fresh assessment", async () => {
+  await withTemp(async (cwd) => {
+    const staged = await stageBatch(cwd);
+    const assessment = JSON.parse(await readFile(staged.value.stagedDraftPaths[0], "utf8"));
+    const collectionCoverage = staged.value.results[0].collectionCoverage;
+    const options = {
+      cwd,
+      progressFile: join(cwd, "progress.json"),
+      resume: false,
+      retryProvider: false,
+      plan: {
+        repository: "sample/project",
+        draftsDir: join(cwd, "resumed-inbox"),
+        numbers: [42],
+        allowPartialFiles: false,
+        providerFingerprint: "fixture",
+      },
+    };
+    await assert.rejects(
+      stageResumableBatch({
+        ...options,
+        async assess(number, markStarted) {
+          assert.equal(number, 42);
+          await markStarted();
+          throw new Error("simulated interrupted provider response");
+        },
+      }),
+      /simulated interrupted/,
+    );
+    await assert.rejects(
+      stageResumableBatch({
+        ...options,
+        resume: true,
+        assess: () => assert.fail("An uncertain outcome must not auto-retry"),
+      }),
+      /--retry-provider/,
+    );
+    const result = await stageResumableBatch({
+      ...options,
+      resume: true,
+      retryProvider: true,
+      async assess(_number, markStarted) {
+        await markStarted();
+        return { assessment, collectionCoverage };
+      },
+    });
+    assert.equal(result.stagedDraftPaths.length, 1);
+  });
+});
+
 test("batch approval refuses output overlap with a reviewed draft", async () => {
   await withTemp(async (cwd) => {
     const staged = await stageBatch(cwd);
@@ -245,6 +649,153 @@ test("duplicate ledger identity rejects the entire reviewed batch", async () => 
   });
 });
 
+test("candidate-only discovery skips file and model reads and stages the legacy draft bytes", async () => {
+  await withTemp(async (cwd) => {
+    const api = githubApi(501, true, true);
+    const flags = ["--repo", "sample/project", "--prs", "42"];
+    const discovery = await run(["recognize-candidates", ...flags], cwd, api.fetch);
+    assert.equal(discovery.code, 0, discovery.stdout);
+    assert.deepEqual(await readdir(cwd), []);
+    assert.doesNotMatch(discovery.stdout, /REVIEW_BODY_MARKER|ISSUE_BODY_MARKER/);
+    const [result] = discovery.value.results;
+    assert.deepEqual(
+      result.candidates.map(({ contributor }) => contributor.id),
+      ["2", "3", "4"],
+    );
+    assert.deepEqual(
+      api.requests.map((url) => new URL(url).pathname),
+      [
+        "/repos/sample/project/pulls/42",
+        "/repos/sample/project/pulls/42/comments",
+        "/repos/sample/project/pulls/42/reviews",
+        "/repos/sample/project/issues/7",
+      ],
+    );
+    await writeFile(
+      join(cwd, "clarissimi.config.ts"),
+      "throw new Error('Must stay unevaluated');\n",
+    );
+    const { selectionToken } = result.candidates[1];
+    const staged = await run(
+      [
+        "recognize-candidates",
+        "--pr",
+        "https://github.com/SAMPLE/PROJECT/pull/42",
+        "--select",
+        selectionToken,
+        "--drafts-dir",
+        "selected",
+      ],
+      cwd,
+      api.fetch,
+    );
+    assert.equal(staged.code, 0, staged.stdout);
+    assert.equal(api.requests.length, 8);
+    assert.ok(api.requests.every((url) => !url.includes("/files")));
+    await writeFile(join(cwd, "ok.json"), "{}\n");
+    const old = await run(
+      [
+        "recognize",
+        ...flags,
+        "--config",
+        "ok.json",
+        "--mode",
+        "stage-draft",
+        "--candidate",
+        "3",
+        "--drafts-dir",
+        "legacy",
+      ],
+      cwd,
+      githubApi(1, true, true).fetch,
+    );
+    assert.equal(old.code, 0, old.stdout);
+    const [newFile] = staged.value.stagedDraftPaths;
+    const [oldFile] = old.value.stagedDraftPaths;
+    assert.equal(basename(newFile), basename(oldFile));
+    assert.deepEqual(await readFile(newFile), await readFile(oldFile));
+    const repeated = await run(
+      ["recognize-candidates", ...flags, "--select", selectionToken, "--drafts-dir", "selected"],
+      cwd,
+      api.fetch,
+    );
+    assert.equal(repeated.code, 7);
+    assert.deepEqual(await readFile(newFile), await readFile(oldFile));
+  });
+});
+
+test("candidate selection rejects changed account, role or evidence before writing any selected draft", async () => {
+  await withTemp(async (cwd) => {
+    const args = ["recognize-candidates", "--repo", "sample/project", "--prs", "42"];
+    const api = githubApi(1, true, true);
+    const listed = await run(args, cwd, api.fetch);
+    const candidates = listed.value.results[0].candidates;
+    const selected = [
+      ...args,
+      "--select",
+      candidates[0].selectionToken,
+      "--select",
+      candidates[1].selectionToken,
+    ];
+    for (const change of ["login", "role", "body"]) {
+      const changed = await run(selected, cwd, async (input, init) => {
+        const response = await api.fetch(input, init);
+        const route = new URL(input).pathname;
+        if (change === "role" && route.endsWith("/reviews")) {
+          const reviews = await response.json();
+          return Response.json(reviews.filter(({ user }) => user.id !== 3));
+        }
+        if (route.endsWith("/issues/7")) {
+          const issue = await response.json();
+          if (change === "login") issue.user.login = "renamed";
+          if (change === "body") issue.body = "Revised reproduction details";
+          return Response.json(issue);
+        }
+        return response;
+      });
+      assert.equal(changed.code, 6, changed.stdout);
+      assert.equal(changed.value.code, "selection_changed");
+      assert.deepEqual(changed.value.stagedDraftPaths, []);
+      assert.deepEqual(await readdir(cwd), []);
+    }
+  });
+});
+
+test("candidate-only discovery reports unavailable and bounded evidence sources", async () => {
+  await withTemp(async (cwd) => {
+    const api = githubApi(1, true);
+    const result = await run(
+      ["recognize-candidates", "--repo", "sample/project", "--prs", "42"],
+      cwd,
+      async (input, init) => {
+        const path = new URL(input).pathname;
+        if (path.endsWith("/comments") || path.endsWith("/issues/7"))
+          return new Response("Fixture error body", { status: 404 });
+        if (path.endsWith("/reviews"))
+          return Response.json(
+            Array.from({ length: 26 }, (_, id) => ({
+              id: id + 100,
+              state: "APPROVED",
+              user: { id: 2, login: "reviewer" },
+            })),
+          );
+        return api.fetch(input, init);
+      },
+    );
+    assert.equal(result.code, 0, result.stdout);
+    assert.deepEqual(result.value.results[0].coverage, {
+      reviewCommentsUnavailable: true,
+      reviewCommentsMayBeOmitted: true,
+      linkedIssuesOmitted: false,
+      candidateReviewsMayBeOmitted: true,
+      candidateIssuesMayBeOmitted: false,
+      candidateIssueLookupsUnavailable: 1,
+    });
+    assert.equal(result.value.results[0].candidates[0].evidenceRefs.length, 25);
+    assert.doesNotMatch(result.stdout, /Fixture error body/);
+  });
+});
+
 async function stageBatch(cwd) {
   return run(["recognize", ...repoFlags, "--mode", "stage-draft"], cwd, githubApi().fetch);
 }
@@ -270,7 +821,7 @@ async function run(argv, cwd, fetch = async () => assert.fail("review must stay 
   return { code, stdout, stderr, value: JSON.parse(stdout) };
 }
 
-function githubApi(fileCount = 1, withCandidates = false) {
+function githubApi(fileCount = 1, withCandidates = false, dualRole = false) {
   const requests = [];
   return {
     requests,
@@ -301,12 +852,26 @@ function githubApi(fileCount = 1, withCandidates = false) {
       } else if (url.pathname.endsWith("/comments")) value = [];
       else if (url.pathname.endsWith("/reviews"))
         value = withCandidates
-          ? [{ id: 101, state: "APPROVED", user: { id: 2, login: "reviewer" } }]
+          ? [
+              { id: 101, state: "APPROVED", user: { id: 2, login: "reviewer" } },
+              ...(dualRole
+                ? [
+                    {
+                      id: 102,
+                      state: "COMMENTED",
+                      user: { id: 3, login: "reporter" },
+                      body: "REVIEW_BODY_MARKER",
+                    },
+                    { id: 103, state: "COMMENTED", user: { id: 4, login: "unselected" } },
+                  ]
+                : []),
+            ]
           : [];
       else if (url.pathname.endsWith("/issues/7") && withCandidates)
         value = {
           number: 7,
           title: "Parser report",
+          body: "ISSUE_BODY_MARKER",
           html_url: "https://github.com/sample/project/issues/7",
           user: { id: 3, login: "reporter" },
         };

@@ -11,7 +11,7 @@ import { fileExists, parseJsonText, readTextFile, resolveFromCwd } from "./io.js
 
 export type CliConfig = ClarissimiConfig;
 
-const defaultConfigPaths = ["clarissimi.config.ts", ".clarissimi/config.json"] as const;
+export const DEFAULT_CONFIG_PATHS = ["clarissimi.config.ts", ".clarissimi/config.json"] as const;
 
 export class CliConfigError extends Error {
   constructor(message: string) {
@@ -19,6 +19,8 @@ export class CliConfigError extends Error {
     this.name = "CliConfigError";
   }
 }
+
+export class StaticConfigRequiredError extends CliConfigError {}
 
 export interface ConfigValidationResult {
   readonly ok: true;
@@ -29,6 +31,7 @@ export interface ConfigValidationResult {
 export async function validateConfigFile(
   cwd: string,
   requestedPath?: string,
+  options: { allowTypeScript?: boolean } = {},
 ): Promise<ConfigValidationResult> {
   try {
     const path = requestedPath ?? (await resolveDefaultConfigPath(cwd));
@@ -40,6 +43,11 @@ export async function validateConfigFile(
     }
 
     const resolvedPath = resolveFromCwd(cwd, path);
+    if (options.allowTypeScript === false && isSupportedTypeScriptConfigPath(path)) {
+      throw new StaticConfigRequiredError(
+        "Workspace status does not execute TypeScript configuration.",
+      );
+    }
 
     if (!(await fileExists(resolvedPath))) {
       throw new CliConfigError(
@@ -72,7 +80,7 @@ export async function validateConfigFile(
 
 async function resolveDefaultConfigPath(cwd: string): Promise<string | undefined> {
   const existing = [];
-  for (const path of defaultConfigPaths) {
+  for (const path of DEFAULT_CONFIG_PATHS) {
     try {
       // Discover invalid entries too; file validation must not silently fall back to defaults.
       await lstat(resolveFromCwd(cwd, path));

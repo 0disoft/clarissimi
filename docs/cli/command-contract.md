@@ -19,10 +19,14 @@
 - TypeScript config loader boundary: `docs/adr/0028-add-native-typescript-config-loading.md`
 - Static shell completion boundary: `docs/adr/0051-add-static-shell-completion.md`
 - Static contributor page boundary: `docs/adr/0058-add-static-contributor-page.md`
+- Local export and workspace status: `docs/adr/0065-add-local-export-and-workspace-status.md`
+- Derived output checks and package verification: `docs/adr/0066-check-derived-outputs-and-installed-cli-workflows.md`
+- Candidate-only listing and export decisions: `docs/adr/0067-list-candidates-and-review-export-decisions.md`
+- Release planning and acknowledgments: `docs/adr/0068-plan-release-recognition-and-render-thanks.md`
 
 ## MVP Commands
 
-### Live collection and batch review (unreleased)
+### Live collection and batch review
 
 ADR 0063 adds `recognize --pr <url>` and `recognize --repo <owner/name> --prs <numbers>` with
 `--mode dry-run|stage-draft`, optional `--drafts-dir`, and explicit `--allow-partial`. These inputs
@@ -32,13 +36,131 @@ Live JSON returns `fixtureKind: live-github`, `repository`, `results`, `stagedDr
 and `publicOutputsRendered: false`. Each result includes the sanitized draft, redaction counts,
 and `collectionCoverage`. Existing fixture output fields remain unchanged.
 
-`review-drafts --review <file> [--drafts-dir <path>]` exclusively saves a
+For live `--mode stage-draft`, `--progress <path>` records local progress outside the draft inbox.
+Repeat the same PR selection, mode, inbox, partial-collection choice, and provider options with
+`--progress <path> --resume` to continue. This mode verifies finished drafts against their saved
+hashes, preserves conflicting files, and continues with the first unfinished PR. Recovery after a
+provider call without a saved result requires `--retry-provider` together with `--resume`.
+This option permits a second provider request for that PR, which may incur another provider charge.
+GitHub reads use at most three transient retries in an invocation, excluding rate-limited reads.
+Progress-mode JSON includes `progressFile`, the verified `stagedDraftPaths`, and a `results` list
+with PR numbers and collection coverage. Candidate details are included for newly assessed PRs.
+The staged draft contains its review text and evidence links. Keep progress and its lock local.
+Use the existing review and approval commands to publish recognition from the staged drafts.
+
+Repeat `--candidate <account-id>` to stage 1 to 25 distinct discovered accounts from a single
+live merged PR with `--mode stage-draft`. The CLI matches exact account IDs from live discovery,
+combines observed roles per account, validates all selected drafts, and exclusively creates their
+files in the inbox. This opt-in flow uses GitHub reads and deterministic draft text, without any
+provider requests. It stages only the selected candidate accounts and cannot combine with
+`--progress`, `--resume`, or `--retry-provider`. Omitting `--candidate` keeps the existing author
+draft output and filename. Candidate draft files use the existing assessment schema and the
+ordinary batch review and approval flow.
+
+`recognize-candidates (--pr <url> | --repo <owner/name> --prs <numbers>)` lists reviewers and
+linked-issue authors using the same merged PR selection syntax. It reads PR metadata, up to 25
+inline comments and 25 submitted reviews, and up to 10 linked issues per PR, with a bounded
+lookahead for omissions. It uses the same GitHub token environment variables as live recognition.
+It makes no changed-file or provider requests, loads no repository config, and writes no files.
+Candidate selection tokens are derived from the source, account identity, roles, evidence
+references, and the bounded redacted excerpts used for observation. Copy 1 to 25 tokens from a
+single PR and pass them as repeated `--select <token>` values for that PR. Staging reads the
+evidence again and verifies every token before creating drafts exclusively in the default inbox or
+the directory selected with `--drafts-dir`. Coverage describes the evidence actually observed.
+Changes outside the reported collection limits or beyond the prepared excerpts are not checked.
+
+`review-drafts --review <file> [--drafts-dir <path>] [--draft <filename> ...]` exclusively saves a
 `clarissimi.review-batch/v1` manifest. `review-drafts --review <file> --approve [--ledger <path>]
 [--out-dir <path>]` checks the saved hashes, approves and imports the entire batch, and regenerates
 outputs once. Approval is explicit and cannot be enabled by a provider/config default. Drafts are
-bounded to 512 KiB each, manifests to 16 MiB, pending entries to 25, and inbox enumeration to 1,000
-JSON files. Rejected imports preserve prior ledger/output and draft approval states. Output follows
+bounded to 512 KiB each, manifests to 16 MiB, and pending entries to 25. With no `--draft`, the CLI
+scans up to 1,000 inbox JSON files and skips records with valid approval snapshots. Repeat `--draft`
+with distinct JSON basenames to review only those pending files, including in larger inboxes.
+Every explicit selection must be a regular pending file in the chosen inbox. Selection is accepted
+when generating the manifest. `--approve` takes its selection from the existing manifest.
+Rejected imports preserve prior ledger/output and draft approval states. Output follows
 the existing usage, invalid-config, invalid-ledger, policy-rejection and write-failure exit meanings.
+
+`render-review --review <file> --out <path.html>` reads the bounded v1 manifest and verifies its
+embedded assessment hashes before exclusively creating the HTML file. The render uses the saved
+snapshot. The page has no remote assets, scripts, or approval controls. The manifest and inbox
+files are left intact for the explicit approval step, which verifies current draft content.
+
+### Release plan and acknowledgments
+
+Both commands read a `clarissimi.release-scope/v1` JSON file of at most 256 KiB with distinct local
+paths and case-insensitively distinct GitHub repository names. Supply 1 to 25 repository entries
+with `path`, `repository`, and up to 25 unique positive integer PRs across the scope. `release-plan`
+requires `pullRequests` for each repository. `release-notes` accepts entries without PR lists.
+Relative paths resolve from the scope file's directory.
+
+`release-plan --scope <path> [--out <plan.json>]` reads the canonical ledger and draft inbox for
+each checkout, and observes both inputs and the ledger writer lock. It uses the candidate-only GitHub
+read budget and never calls a recognition provider while planning. It reports the observed PR
+author, reviewers, and linked-issue reporters and their state in the local ledger and inbox. It
+continues after an inaccessible PR or checkout. Choose a separate output file to save the report.
+
+`release-plan --scope <path> --select <token> [--select <token> ...]` accepts up to 25 unrecorded
+items from one checkout per invocation. It rechecks only selected PRs and validates every token
+before staging. A token binds the checkout and source to the account. Reviewer and reporter tokens
+also bind the evidence from candidate-only discovery. Candidate selection uses deterministic
+staging, and selecting the PR author uses the existing full collection and provider. This flow
+uses the configured JSON settings or the default provider for authors and never runs TypeScript
+config. The standard inbox must resolve inside the checkout. Before exclusive staging, the CLI
+rechecks local recognition under the existing ledger lock. Staging creates unapproved drafts for
+the ordinary review workflow.
+
+`release-notes --scope <path> --from <date> --until <date> --out <notes.md|notes.json>` reads the
+canonical approved ledgers offline. Calendar dates use `YYYY-MM-DD` UTC with an inclusive start
+and exclusive end. The report includes approved wording and HTTPS evidence links by contribution
+type. Records lacking `mergedAt` are identified separately without their recognition wording.
+This command and the planning output use exclusive file creation outside managed paths.
+
+### Local export and workspace status
+
+`clarissimi export-all-contributors --out <proposal.json>` exclusively saves a GitHub All
+Contributors proposal. It reads the canonical ledger or `--ledger <path>`, and an optional existing
+`.all-contributorsrc` or the required file selected by `--all-contributorsrc <path>`. Existing JSON
+configuration is limited to 4 MiB. The configured GitHub project scopes the export, otherwise the
+CLI can infer a single repository or accept an explicit `--repo <owner/name>`. An explicit selection
+must match any configured project. A shared ledger without a configured project needs `--repo`.
+`--exclude-automation-contributors` filters ledger additions and preserves manually entered rows.
+
+The proposal preserves existing entry order, metadata, contribution objects, and configuration
+fields. It adds distinct mapped types to existing case-insensitive logins and appends eligible new
+entries. The mapping covers `bug_fix` to `code`, `bug_report` to `bug`, `documentation` to `doc`,
+`accessibility` to `a11y`, and the same names for `test`, `maintenance`, `security`, `translation`,
+and `example`. Other types are reported by login, with no automatic equivalence assigned.
+The CLI rejects ambiguous logins, uses only approved records, and creates no source file changes.
+
+`--review` adds a versioned review with record hashes, proposed entry changes, and conflicts. It
+can run without `--out`, which makes the review read-only. `--decisions <path>` implies `--review`
+and loads at most 4 MiB of JSON with schema `clarissimi.all-contributors-decisions/v1`. Its
+`repository` must match the selected repository. Each item in `decisions` identifies a record by
+`accountId`, `pullRequestNumber`, and `contentSha256` copied from the review. `type` overrides that
+record's default mapping with a standard All Contributors keyword or a configured custom type.
+No type is inferred from a linked issue. `targetLogin` selects an existing config entry
+case-insensitively. When it differs from the current ledger login, the proposal renames that entry
+in place, preserves its metadata and linked contributions, and updates a matching canonical GitHub
+profile URL. Renaming must reference a record with the current ledger login. Multiple claimed
+targets, competing accounts, changed or missing records, and invalid decisions must be resolved
+before saving. This is a local review and performs no GitHub account lookups.
+
+`clarissimi workspace-status --repo <path> [--repo <path> ...]` reports on up to 25 explicit local
+directories, in selection order. It inspects the canonical ledger and the standard derived files
+against the local JSON config or normal defaults. Existing TypeScript config is reported and the
+derived comparison is blocked. It lists valid pending drafts, valid approvals, and invalid files as
+counts and invalid filenames. A missing inbox counts as empty. The existing 1,000 JSON filename and
+512 KiB per-draft limits apply. The command writes only its report to stdout and does not take locks.
+Use the reported per-directory next actions to handle individual findings.
+
+With `--consistent`, workspace status observes the canonical ledger, default configs, the derived
+files, and the ledger writer lock around each comparison. It retries once after an observed change
+or lock. If the second attempt is unstable, it reports `outputs.status: unstable` with exit `7`
+and suggests a later check. The option adds `outputs.attempts` for a comparison that reaches
+observation. It performs a read-only best-effort check, and draft inventory is independent.
+Workspace status and rebuild checks compute only derived outputs when checking against the same
+canonical ledger. A rebuild check at a separate destination also checks its copied ledger.
 
 ### `clarissimi help` and `clarissimi --help`
 

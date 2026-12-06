@@ -51,6 +51,13 @@ Any future partition migration must:
 The current CLI and renderers keep one canonical JSONL input. Product and architecture documents
 leave room for partitioned storage later without forcing premature complexity into the MVP.
 
+The v1.3.0 write paths share one normalized record set and contribution-identity index for a
+ledger snapshot. Before the CLI reuses its preflight snapshot, it rechecks the source bytes under
+the existing file locks and reparses changed bytes. Action staging and both CLI approval paths use
+the same planner and deterministic renderers. Historical records are checked for repository safety
+before output. The JSONL format, identity key, ownership checks, and write commit points remain
+the same.
+
 ## Validation
 
 - `pnpm run docs`

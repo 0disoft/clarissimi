@@ -14,8 +14,11 @@ redaction, providers, or renderers.
 
 ## MVP Commands
 
-The source checkout additionally implements live collection and batch review (unreleased; not
-available in the published `1.0.1` CLI):
+Live collection and batch review are available in CLI `1.1.0`. The v1.2.0 development version adds
+explicit selection within a shared draft inbox. The v1.3.0 development version adds resumable
+live draft staging. The v1.4.0 development version adds selected contributor drafts and a local
+HTML review page. The v1.5.0 development version adds All Contributors export and multi-repository
+status. The v1.6.0 development version adds optional concurrent write detection to workspace status.
 
 ```sh
 clarissimi recognize --pr https://github.com/owner/project/pull/42 --mode dry-run --json
@@ -35,6 +38,20 @@ Large PRs fail by default. `--allow-partial` explicitly collects up to 100 files
 bound for omitted files, and includes coverage in provider evidence. Review comment counts at
 their limit are reported as possibly incomplete. Absence of the flag retains the strict behavior.
 
+Use a local progress file to continue staging a batch after an interruption. Repeat the original
+options on resume.
+
+```sh
+clarissimi recognize --repo owner/project --prs 42,43 --mode stage-draft --progress batch.json
+clarissimi recognize --repo owner/project --prs 42,43 --mode stage-draft --progress batch.json --resume
+```
+
+Resume verifies finished drafts before continuing. Finish staging before editing or approving
+those drafts. A conflicting draft can be preserved under a different filename before resuming.
+If a provider call ended without a saved result, review the prior call before adding
+`--retry-provider`. A force-stopped process can leave a progress lock. Follow the
+[local lock recovery procedure](../ops/backup-and-restore.md) before proceeding.
+
 The review manifest is created outside the inbox and cannot overwrite an existing file. It
 contains sanitized review records, not raw evidence excerpts. Review at most 25 pending drafts;
 previously approved drafts with valid snapshots are skipped. Edit the inbox drafts and generate a
@@ -43,24 +60,157 @@ and publishes the whole selected batch in one rendering/atomic replacement pass.
 invalid record, duplicate ledger identity, or output conflict rejects the import. This local
 explicit maintainer approval does not replace GitHub's Action permission or SHA review checks.
 
+To select up to 25 pending drafts from the same inbox, repeat `--draft` with each JSON filename.
+Add `--drafts-dir <path>` for a custom inbox. Approve the resulting manifest using the same command
+shown above, with the chosen manifest path.
+
+```sh
+clarissimi review-drafts --review .clarissimi/selected-review.json --draft first.json --draft second.json
+```
+
 Live results also include `contributorCandidates`: inline reviewers, submitted-review authors, and
 linked-issue reporters, merged by stable account ID with roles and evidence links. Pending reviews,
 deleted accounts, and the PR author are excluded from this additional list. Up to 25 submitted
 reviews and 10 linked issues are queried per PR. `collectionCoverage` reports missing APIs,
-inaccessible issues, and exceeded candidate limits. These suggestions receive no automatic credit;
-stage/approve a separately authored draft if the maintainer decides to recognize a candidate.
-The existing Action collector does not add these API requests unless explicitly opted in.
+inaccessible issues, and exceeded candidate limits. Use the account IDs shown in live recognition
+output to stage the people you want to review. The CLI refreshes discovery when staging.
+
+```sh
+clarissimi recognize --repo owner/project --prs 42 --mode dry-run --json
+clarissimi recognize --repo owner/project --prs 42 --mode stage-draft --candidate 123 --candidate 456 --json
+# Replace the filenames with the basenames listed in stagedDraftPaths.
+clarissimi review-drafts --review .clarissimi/candidate-review.json --draft first.json --draft second.json
+clarissimi render-review --review .clarissimi/candidate-review.json --out .clarissimi/candidate-review.html
+# Open candidate-review.html in a browser, then approve the saved JSON if the drafts are ready.
+clarissimi review-drafts --review .clarissimi/candidate-review.json --approve --out-dir .
+```
+
+`--candidate` accepts up to 25 distinct IDs for one live merged PR. Each selected account gets
+one draft with the evidence for its observed roles. The CLI writes only those drafts and uses no
+model provider for this step. The draft starts with general contribution type `other` and impact
+`low`. Confirm the classification, wording, and claims before approving. When editing either
+`evidenceSummary` or `publicRecognitionText`, update its `claimEvidenceLinks` to match, then save
+a fresh manifest and render that review again. Use a separate invocation for the author's draft
+or for resumable live staging.
+
+The HTML shows the saved snapshot with the proposed wording alongside the evidence and hashes.
+Page loading requires no server or internet connection. Clicking an evidence link opens the
+source separately. Save the page and manifest among your local review files. Approval still checks
+the current inbox drafts. See the live command output for evidence collection limits.
+
+For candidate discovery alone, list candidates with `recognize-candidates`. Copy a selection token
+from the result to stage that candidate for review. Use `--select` more than once for the same PR.
+
+```sh
+clarissimi recognize-candidates --repo owner/project --prs 42 --json
+clarissimi recognize-candidates --repo owner/project --prs 42 --select <selection-token>
+```
+
+The listing only reads PR, review, and linked-issue data. Its coverage shows unavailable or
+bounded sources. Staging checks that each selected account, role, and observed evidence still
+match. If a token is stale, list candidates again and review the result before staging.
+
+### Release recognition and acknowledgments
+
+Create a scope JSON file with the local checkout and GitHub name for each repository. Relative
+paths start at the scope file. List merged PRs for the release plan. Release notes use merge
+dates, so the PR lists may be omitted when using the scope for notes alone.
+
+```json
+{
+  "schemaVersion": "clarissimi.release-scope/v1",
+  "repositories": [
+    { "path": "./core", "repository": "owner/core", "pullRequests": [42, 43] },
+    { "path": "./docs", "repository": "owner/docs", "pullRequests": [18] }
+  ]
+}
+```
+
+```sh
+clarissimi release-plan --scope release-scope.json --out recognition-plan.json
+clarissimi release-plan --scope release-scope.json --select "$selection_token"
+clarissimi release-notes --scope release-scope.json --from 2026-07-01 --until 2026-08-01 --out thanks.md
+```
+
+The plan checks recorded, pending, unrecorded, and unknown recognition per observed account and
+PR. Use the `selectionToken` value from an unrecorded entry. Repeat `--select` for more entries in
+the same local repository. Each selected item is checked again before staging in that repository's
+standard inbox. Review the generated drafts with `review-drafts` from that checkout. A missing or
+unreadable ledger makes unconfirmed results unknown. `partial` PR coverage can include observed
+entries even when some review or issue reads could not be completed.
+
+The acknowledgment window includes the `--from` date and ends before the `--until` date, in UTC.
+Use `.md` or `.json` to choose the file format. Approvals without merge dates appear separately.
+
+### All Contributors export and workspace status
+
+```sh
+clarissimi export-all-contributors --out .clarissimi/all-contributors.proposed.json --json
+clarissimi workspace-status --repo . --repo ../another-repo --consistent --json
+```
+
+The export uses `.all-contributorsrc` when present. Pass `--all-contributorsrc <path>` to choose a
+different file and `--repo <owner/name>` to select a repository from a shared ledger without a
+configured project. Review the proposed configuration file and the reported unmapped types before
+applying the proposal to `.all-contributorsrc`. Existing people, display names, profiles, linked
+contributions, and custom settings are preserved. Entries match by case-insensitive GitHub login.
+Confirm renamed accounts in the proposal. Records with only unmapped categories are reported for
+manual review. The neutral `other` category used for v1.4.0 candidate drafts also needs this review.
+See the [All Contributors format](https://allcontributors.org/en/configuration/reference/options/)
+and [type reference](https://allcontributors.org/en/project/specification/emoji-key/).
+
+To review external mapping decisions, first run `clarissimi export-all-contributors --review --json`
+and copy `accountId`, `pullRequestNumber`, and `contentSha256` from `review.records`. Save your
+decisions in a separate JSON file. A decision can set `type`, select an existing `targetLogin` that
+should become the current GitHub login, or both. Use a row with the current ledger login when
+choosing a rename. `review.changes` previews adds and updates, and `review.conflicts` identifies
+decisions that need to be resolved before a proposal can be saved.
+
+```json
+{
+  "schemaVersion": "clarissimi.all-contributors-decisions/v1",
+  "repository": "owner/project",
+  "decisions": [
+    {
+      "accountId": "123",
+      "pullRequestNumber": 42,
+      "contentSha256": "<copy from review.records>",
+      "type": "review",
+      "targetLogin": "previous-login"
+    }
+  ]
+}
+```
+
+```sh
+clarissimi export-all-contributors --decisions decisions.json --json
+clarissimi export-all-contributors --decisions decisions.json --out .clarissimi/all-contributors.proposed.json
+```
+
+`workspace-status` checks the standard ledger and output paths and reports draft counts and invalid
+filenames for up to 25 explicitly selected directories. It respects JSON display settings. For a
+TypeScript configuration, the report identifies the blocked output comparison and still checks the
+ledger and inbox. Each repository has its own result and next actions. With `--consistent`, the
+command checks the observed files and writer lock before and after the comparison, retries once
+when it sees a write, and reports `unstable` if it still cannot compare a stable view. Draft counts
+are read separately. If the result is unstable, rerun after the write completes.
 
 - `clarissimi help`
 - `clarissimi --help`
 - `clarissimi validate-config`
 - `clarissimi validate-ledger`
 - `clarissimi recognize (--fixture <path> | --github-fixture <path>) --mode dry-run [--config <path>]`
+- `clarissimi recognize-candidates (--pr <url> | --repo <owner/name> --prs <numbers>) [--select <token> ...]`
 - `clarissimi stage-draft --draft <path>`
+- `clarissimi render-review --review <path> --out <path.html>`
 - `clarissimi approve-draft --draft <path>`
 - `clarissimi import-draft --draft <path>`
 - `clarissimi rebuild`
 - `clarissimi render-page --out-dir <path>`
+- `clarissimi export-all-contributors --out <proposal.json>`
+- `clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ...]`
+- `clarissimi release-notes --scope <path> --from <date> --until <date> --out <notes.md|notes.json>`
+- `clarissimi workspace-status --repo <path> [--repo <path> ...] [--consistent]`
 - `clarissimi analytics recent-share`
 - `clarissimi completion <bash|zsh|fish|powershell>`
 

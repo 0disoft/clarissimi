@@ -92,6 +92,18 @@ owns token loading and selection. Core approval/hash policy and renderer record/
 are reused. Shared CLI output planning/options live in internal helper modules so single and batch
 imports keep the same output conflict checks and rendering options.
 
+ADR 0065 adds All Contributors proposal mapping and merge in `packages/renderers`. The CLI owns
+configuration and proposal files, local workspace selection, and status reporting. The status
+command reuses CLI ledger, derived-file comparison, and draft validation boundaries.
+
+ADR 0067 shares candidate-only collection in `packages/github`, local selection and file I/O in
+`packages/cli`, and All Contributors decision validation and proposal merging in `packages/renderers`.
+Core supplies the canonical JSON hash also used by draft approval.
+
+ADR 0068 places release scope, inventory, planning, and staging in the CLI. The release flow reuses
+GitHub candidate discovery. Renderers provide the existing ledger key lookup and release notes
+projection over approved records.
+
 | Distribution                  | Status    | Owns                                                                                | Must Not Own                                                               |
 | ----------------------------- | --------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `distribution/npm/clarissimi` | Public    | Public standalone CLI manifest and package-specific installation documentation      | CLI source, domain policy, workspace dependencies, generated bundle output |

@@ -33,6 +33,7 @@ export interface GitHubApiClientOptions {
   readonly fetch?: typeof fetch;
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
+  readonly transientReadRetries?: number;
 }
 
 export class GitHubApiClientError extends Error {
@@ -58,15 +59,35 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
     options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
     "maxResponseBytes",
   );
+  let retriesRemaining = options.transientReadRetries ?? 0;
+  if (!Number.isInteger(retriesRemaining) || retriesRemaining < 0 || retriesRemaining > 3) {
+    throw new GitHubApiClientError(
+      "invalid_options",
+      "Transient read retries must be between 0 and 3.",
+    );
+  }
+  const request = async (url: string, publicOnly = false): Promise<unknown> => {
+    const token = publicOnly ? undefined : options.token;
+    const read = () => requestJson(fetchImpl, token, url, timeoutMs, maxResponseBytes);
+    try {
+      return await read();
+    } catch (error) {
+      if (
+        retriesRemaining === 0 ||
+        !(error instanceof GitHubApiClientError) ||
+        !error.retryable ||
+        error.code === "rate_limited"
+      )
+        throw error;
+      retriesRemaining -= 1;
+      return read();
+    }
+  };
 
   return {
     async getPullRequest(input: LiveGitHubPullRequestLookup): Promise<LiveGitHubPullRequest> {
-      const response = await requestJson(
-        fetchImpl,
-        options.token,
+      const response = await request(
         `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}`,
-        timeoutMs,
-        maxResponseBytes,
       );
       return parsePullRequest(response);
     },
@@ -77,12 +98,9 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
       allowPartial = false,
     ): Promise<readonly LiveGitHubPullRequestFile[]> {
       const response = await requestPaginatedArray(
-        fetchImpl,
-        options.token,
+        request,
         `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}/files`,
         "GitHub pull request files response must be an array.",
-        timeoutMs,
-        maxResponseBytes,
         limit,
         allowPartial,
       );
@@ -96,12 +114,9 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
     ): Promise<readonly LiveGitHubReviewComment[]> {
       if (limit === 0) return [];
       const response = await requestPaginatedArray(
-        fetchImpl,
-        options.token,
+        request,
         `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}/comments`,
         "GitHub pull request review comments response must be an array.",
-        timeoutMs,
-        maxResponseBytes,
         limit ?? MAX_LIST_PAGES * DEFAULT_PAGE_SIZE,
         limit !== undefined,
       );
@@ -111,24 +126,18 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
     async listPullRequestReviews(input, limit): Promise<readonly LiveGitHubReview[]> {
       if (limit === 0) return [];
       const response = await requestPaginatedArray(
-        fetchImpl,
-        options.token,
+        request,
         `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}/reviews`,
         "GitHub reviews response must be an array.",
-        timeoutMs,
-        maxResponseBytes,
         limit,
         true,
       );
       return response.map(parseReview);
     },
     async getIssue(input): Promise<LiveGitHubIssue> {
-      const response = await requestJson(
-        fetchImpl,
-        input.publicOnly === true ? undefined : options.token,
+      const response = await request(
         `${apiUrl}/repos/${input.repository}/issues/${input.issueNumber}`,
-        timeoutMs,
-        maxResponseBytes,
+        input.publicOnly,
       );
       return parseIssue(response);
     },
@@ -136,12 +145,9 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
 }
 
 async function requestPaginatedArray(
-  fetchImpl: typeof fetch,
-  token: string | undefined,
+  request: (url: string) => Promise<unknown>,
   baseUrl: string,
   invalidResponseMessage: string,
-  timeoutMs: number,
-  maxResponseBytes: number,
   maxItems = MAX_LIST_PAGES * DEFAULT_PAGE_SIZE,
   partial = false,
 ): Promise<readonly unknown[]> {
@@ -150,13 +156,7 @@ async function requestPaginatedArray(
 
   for (let page = 1; page <= MAX_LIST_PAGES; page += 1) {
     const pageSize = partial ? Math.min(DEFAULT_PAGE_SIZE, maxItems) : DEFAULT_PAGE_SIZE;
-    const response = await requestJson(
-      fetchImpl,
-      token,
-      `${baseUrl}?per_page=${pageSize}&page=${page}`,
-      timeoutMs,
-      maxResponseBytes,
-    );
+    const response = await request(`${baseUrl}?per_page=${pageSize}&page=${page}`);
     if (!Array.isArray(response)) {
       throw new GitHubApiClientError("unexpected_response", invalidResponseMessage);
     }

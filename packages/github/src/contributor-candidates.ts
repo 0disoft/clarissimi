@@ -11,7 +11,7 @@ import {
 
 import type {
   LiveGitHubActor,
-  LiveGitHubClient,
+  LiveGitHubCandidateClient,
   LiveGitHubPullRequestLookup,
   LiveGitHubReviewComment,
 } from "./live.js";
@@ -22,7 +22,7 @@ const REVIEW_LIMIT = 25;
 const ISSUE_LIMIT = 10;
 
 interface CandidateInput {
-  readonly client: LiveGitHubClient;
+  readonly client: LiveGitHubCandidateClient;
   readonly lookup: LiveGitHubPullRequestLookup;
   readonly author: ContributorIdentity;
   readonly reviewComments: readonly LiveGitHubReviewComment[];

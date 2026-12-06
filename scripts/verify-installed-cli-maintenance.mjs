@@ -1,0 +1,322 @@
+import assert from "node:assert/strict";
+import { access, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+export function installedCliInvoker(cli, runCommand, cwd) {
+  return async (command, args, expectedExitCode = 0, nodeArgs = []) => {
+    const result = await runCommand(
+      process.execPath,
+      [...nodeArgs, cli, command, ...args, "--json"],
+      {
+        cwd,
+        expectedExitCode,
+      },
+    );
+    const value = JSON.parse(result.stdout);
+    if (
+      result.stderr !== "" ||
+      value.ok !== (expectedExitCode === 0) ||
+      value.command !== command
+    ) {
+      throw new Error(`Installed CLI ${command} did not return its expected result contract.`);
+    }
+    return value;
+  };
+}
+
+export async function verifyInstalledCliMaintenance({
+  installedCli,
+  baselineCli,
+  repoRoot,
+  tempRoot,
+  runCommand,
+}) {
+  const fixture = pathToFileURL(join(repoRoot, "fixtures", "standalone-candidate-fetch.mjs")).href;
+  const repositories =
+    baselineCli === undefined ? ["current-approval"] : ["current-approval", "baseline-approval"];
+  const publishedRecords = [];
+  for (const name of repositories) {
+    const cwd = join(tempRoot, name);
+    await mkdir(cwd);
+    const current = installedCliInvoker(installedCli, runCommand, cwd);
+    const baseline =
+      baselineCli === undefined ? undefined : installedCliInvoker(baselineCli, runCommand, cwd);
+    const manifestPath = join(cwd, "current-review.json");
+    const baselineManifestPath = join(cwd, "baseline-review.json");
+    const htmlPath = join(cwd, "review.html");
+    const ledgerPath = join(cwd, ".clarissimi", "contributions.jsonl");
+    const discoveryFlags = ["--repo", "sample/project", "--prs", "42"];
+    const {
+      results: [discovery],
+    } = await current("recognize-candidates", discoveryFlags, 0, ["--import", fixture]);
+    assert.deepEqual(
+      discovery.candidates.map(({ contributor }) => contributor.id),
+      ["22", "33"],
+    );
+    const staged = await current(
+      "recognize-candidates",
+      [
+        ...discoveryFlags,
+        ...discovery.candidates.flatMap(({ selectionToken }) => ["--select", selectionToken]),
+      ],
+      0,
+      ["--import", fixture],
+    );
+    const legacy = await current(
+      "recognize",
+      [
+        ...discoveryFlags,
+        "--mode",
+        "stage-draft",
+        "--drafts-dir",
+        "legacy-inbox",
+        "--candidate",
+        "22",
+        "--candidate=33",
+      ],
+      0,
+      ["--import", fixture],
+    );
+    assert.equal(legacy.publicOutputsRendered, false);
+    for (const [index, path] of staged.stagedDraftPaths.entries()) {
+      const legacyPath = legacy.stagedDraftPaths[index];
+      assert.equal(basename(path), basename(legacyPath));
+      assert.deepEqual(await readFile(path), await readFile(legacyPath));
+    }
+    assert.equal((await readdir(dirname(staged.stagedDraftPaths[0]))).length, 2);
+    const reporterDraft = staged.stagedDraftPaths[1];
+    const reporter = JSON.parse(await readFile(reporterDraft, "utf8"));
+    assert.equal(reporter.contributor.id, "33");
+    await writeFile(
+      reporterDraft,
+      `${JSON.stringify({ ...reporter, contributionType: "bug_report" })}\n`,
+      "utf8",
+    );
+
+    const reviewArgs = [
+      "--review",
+      manifestPath,
+      ...staged.stagedDraftPaths.flatMap((path) => ["--draft", basename(path)]),
+    ];
+    const { manifest } = await current("review-drafts", reviewArgs);
+    assert.equal(manifest.schemaVersion, "clarissimi.review-batch/v1");
+    assert.equal(manifest.entries.length, 2);
+    assert.ok(
+      manifest.entries.every(({ assessment }) => assessment.maintainerApprovalStatus === "draft"),
+    );
+    if (baseline !== undefined) {
+      await baseline("review-drafts", ["--review", baselineManifestPath]);
+      assert.deepEqual(await readFile(baselineManifestPath), await readFile(manifestPath));
+    }
+
+    const approvalManifest =
+      baseline !== undefined && name === "current-approval" ? baselineManifestPath : manifestPath;
+    const rendered = await current("render-review", [
+      "--review",
+      approvalManifest,
+      "--out",
+      htmlPath,
+    ]);
+    assert.equal(rendered.drafts, 2);
+    const html = await readFile(htmlPath, "utf8");
+    for (const entry of manifest.entries) {
+      assert.ok(html.includes(entry.assessment.publicRecognitionText));
+      assert.ok(html.includes(entry.contentSha256));
+      for (const evidence of entry.assessment.evidenceRefs) assert.ok(html.includes(evidence.url));
+    }
+    await assert.rejects(access(ledgerPath), { code: "ENOENT" });
+
+    const approve = name === "baseline-approval" ? baseline : current;
+    assert.equal(
+      (
+        await approve("review-drafts", [
+          "--review",
+          approvalManifest,
+          "--approve",
+          "--out-dir",
+          ".",
+        ])
+      ).imported,
+      2,
+    );
+    const ledger = await readFile(ledgerPath, "utf8");
+    const rows = ledger
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(rows.map(({ contributor }) => contributor.id).sort(), ["22", "33"]);
+    assert.deepEqual(
+      rows.map(({ publicRecognitionText }) => publicRecognitionText).sort(),
+      manifest.entries.map(({ assessment }) => assessment.publicRecognitionText).sort(),
+    );
+    publishedRecords.push(ledger);
+    for (const cli of baseline === undefined ? [current] : [current, baseline]) {
+      const checked = await cli("rebuild", ["--out-dir", ".", "--check"]);
+      assert.equal(checked.checked, true);
+      assert.equal(checked.checkedFiles.length, 3);
+    }
+
+    await verifyProposalAndWorkspace(current, cwd, ledgerPath, ledger);
+    await verifyInstalledReleaseReview(current, cwd, fixture, ledgerPath, ledger);
+  }
+  assert.ok(publishedRecords.every((ledger) => ledger === publishedRecords[0]));
+}
+
+async function verifyInstalledReleaseReview(invoke, cwd, fixture, ledgerPath, ledger) {
+  const secondRoot = join(cwd, "docs checkout");
+  const secondLedger = join(secondRoot, ".clarissimi", "contributions.jsonl");
+  await mkdir(dirname(secondLedger), { recursive: true });
+  await writeFile(secondLedger, "", "utf8");
+  const scopePath = join(cwd, "release-scope.json");
+  await writeFile(
+    scopePath,
+    JSON.stringify({
+      schemaVersion: "clarissimi.release-scope/v1",
+      repositories: [
+        { path: ".", repository: "sample/project", pullRequests: [42] },
+        { path: "docs checkout", repository: "sample/docs", pullRequests: [42] },
+      ],
+    }),
+    "utf8",
+  );
+  const planPath = join(cwd, "release-plan.json");
+  const scope = ["--scope", scopePath];
+  const plan = await invoke("release-plan", [...scope, "--out", planPath], 0, [
+    "--import",
+    fixture,
+  ]);
+  assert.equal(plan.schemaVersion, "clarissimi.release-plan/v1");
+  assert.deepEqual(JSON.parse(await readFile(planPath, "utf8")), plan);
+  const [main, docs] = plan.repositories;
+  assert.equal(
+    main.pullRequests[0].entries.find(({ accountId }) => accountId === "22").status,
+    "recorded",
+  );
+  const pick = docs.pullRequests[0].entries.find(({ accountId }) => accountId === "22");
+  assert.equal(pick.status, "unrecorded");
+  const selected = [...scope, "--select", pick.selectionToken];
+  const staged = await invoke("release-plan", selected, 0, ["--import", fixture]);
+  assert.deepEqual(staged.stagedDraftPaths.map(dirname), [
+    join(secondRoot, ".clarissimi", "drafts"),
+  ]);
+  const draft = JSON.parse(await readFile(staged.stagedDraftPaths[0], "utf8"));
+  assert.equal(draft.contributor.id, "22");
+  assert.equal(draft.maintainerApprovalStatus, "draft");
+  assert.equal(
+    (await invoke("release-plan", selected, 6, ["--import", fixture])).code,
+    "selection_changed",
+  );
+  const notesPath = join(cwd, "release-thanks.md");
+  const notes = await invoke("release-notes", [
+    ...scope,
+    "--from",
+    "2026-07-01",
+    "--until",
+    "2026-08-01",
+    "--out",
+    notesPath,
+  ]);
+  assert.equal(notes.included, 2);
+  const rendered = await readFile(notesPath, "utf8");
+  assert.match(rendered, /reviewer.*github\.com\/sample\/project\/pull\/42#pullrequestreview-101/);
+  assert.match(rendered, /reporter.*github\.com\/sample\/project\/issues\/7/);
+  assert.doesNotMatch(rendered, /sample\/docs#42/);
+  assert.equal(await readFile(secondLedger, "utf8"), "");
+  assert.equal(await readFile(ledgerPath, "utf8"), ledger);
+}
+
+async function verifyProposalAndWorkspace(invoke, cwd, ledgerPath, ledger) {
+  const configPath = join(cwd, ".all-contributorsrc");
+  const config = {
+    projectOwner: "sample",
+    projectName: "project",
+    files: ["README.md"],
+    contributors: [
+      { login: "existing", name: "Existing", contributions: ["doc"] },
+      {
+        login: "old-reviewer",
+        profile: "https://github.com/old-reviewer",
+        name: "Reviewer",
+        contributions: ["test"],
+      },
+    ],
+  };
+  const configText = `${JSON.stringify(config, null, 2)}\n`;
+  await writeFile(configPath, configText, "utf8");
+  const proposalPath = join(cwd, "proposal.json");
+  const exported = await invoke("export-all-contributors", ["--out", proposalPath]);
+  assert.deepEqual(
+    exported.unmapped.map(({ login }) => login),
+    ["reviewer"],
+  );
+  assert.equal(exported.added, 1);
+  const { contributors, ...settings } = JSON.parse(await readFile(proposalPath, "utf8"));
+  assert.deepEqual({ ...settings, contributors: contributors.slice(0, 2) }, config);
+  assert.equal(contributors[2].login, "reporter");
+  assert.deepEqual(contributors[2].contributions, ["bug"]);
+  assert.equal(await readFile(configPath, "utf8"), configText);
+
+  const reviewed = await invoke("export-all-contributors", ["--review"]);
+  assert.equal(reviewed.proposalPath, null);
+  const { accountId, pullRequestNumber, contentSha256 } = reviewed.review.records.find(
+    ({ login }) => login === "reviewer",
+  );
+  const decisionsPath = join(cwd, "decisions.json");
+  const decision = {
+    accountId,
+    pullRequestNumber,
+    contentSha256,
+    type: "review",
+    targetLogin: "old-reviewer",
+  };
+  const writeDecisions = (entry) =>
+    writeFile(
+      decisionsPath,
+      JSON.stringify({
+        schemaVersion: "clarissimi.all-contributors-decisions/v1",
+        repository: "sample/project",
+        decisions: [entry],
+      }),
+      "utf8",
+    );
+  await writeDecisions(decision);
+  const mappedPath = join(cwd, "mapped.json");
+  const applied = await invoke("export-all-contributors", [
+    "--decisions",
+    decisionsPath,
+    "--out",
+    mappedPath,
+  ]);
+  assert.deepEqual(applied.review.conflicts, []);
+  assert.deepEqual(applied.unmapped, []);
+  const mapped = JSON.parse(await readFile(mappedPath, "utf8"));
+  assert.deepEqual(mapped.contributors[1], {
+    ...config.contributors[1],
+    login: "reviewer",
+    profile: "https://github.com/reviewer",
+    contributions: ["test", "review"],
+  });
+  await writeDecisions({ ...decision, contentSha256: "0".repeat(64) });
+  const blockedPath = join(cwd, "blocked.json");
+  const blocked = await invoke(
+    "export-all-contributors",
+    ["--decisions", decisionsPath, "--out", blockedPath],
+    6,
+  );
+  assert.equal(blocked.review.conflicts[0].reason, "record_changed");
+  await assert.rejects(access(blockedPath), { code: "ENOENT" });
+  assert.equal(await readFile(configPath, "utf8"), configText);
+
+  const status = await invoke("workspace-status", ["--repo", ".", "--consistent"]);
+  assert.equal(status.schemaVersion, "clarissimi.workspace-status/v1");
+  assert.equal(status.repositories[0].outputs.status, "current");
+  assert.equal(status.repositories[0].inbox.approved, 2);
+  assert.equal(status.repositories[0].inbox.pending, 0);
+  await writeFile(join(cwd, "CONTRIBUTORS.md"), "stale output\n", "utf8");
+  const drift = await invoke("workspace-status", ["--repo", ".", "--consistent"], 8);
+  assert.deepEqual(drift.repositories[0].outputs.staleFiles, ["CONTRIBUTORS.md"]);
+  assert.equal(await readFile(ledgerPath, "utf8"), ledger);
+  const names = await readdir(cwd, { recursive: true });
+  assert.ok(!names.some((name) => /(?:\.clarissimi-(?:tmp|backup)|\.lock)$/.test(name)));
+}

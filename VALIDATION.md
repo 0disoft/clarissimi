@@ -1,5 +1,201 @@
 # Validation
 
+## 2026-12-06 v1.8.0 release recognition and acknowledgments
+
+The release fixtures checked local ledgers and draft inboxes across two repositories. They covered
+recorded accounts after login changes, approved but unimported drafts, unrecorded accounts,
+unknown local state, partial GitHub coverage, and a PR lookup failure isolated from other PRs.
+At the 25-PR scope limit, a two-repository fixture made 100 GET requests and produced 75 entries
+without fetching changed files or calling a model. The 26th PR was rejected before any network
+request.
+
+Staging tests rechecked only selected PRs. Changed evidence, a record written while staging, and
+repeat staging were rejected. Both selected author and reviewer drafts used `assessment/v1` and
+could enter the existing `review-batch/v1` flow. Candidate-only staging used four fixture reads and
+did not collect changed files. Acknowledgments tested both output formats, UTC start and end
+boundaries, multiple repositories, literal Markdown rendering, safe evidence links, undated rows,
+and exclusive output creation. The fixtures kept the source ledgers intact.
+
+Windows `check` passed 1,156 of 1,160 tests, with four POSIX permission cases skipped. Ubuntu WSL
+on Node 24.23.0 passed 1,157 of 1,158 tests, including the four POSIX cases. WSL skipped the live
+PowerShell completion test because `pwsh` was unavailable there. Both full runs passed type checking
+with zero test failures. Lint, formatting, docs, migration compatibility, smoke, Action bundle
+freshness, and whitespace checks passed. The installed CLI passed multi-repository planning,
+staging, acknowledgment export, and bidirectional review compatibility with published CLI `1.1.0`
+on Windows and Ubuntu WSL.
+
+ADR 0068, the product specification and tracker, package ownership, and CLI docs record the new
+commands. The shared renderer changes regenerate the Action bundle. The Action API, CLI approval
+and ledger formats, DB, dependencies, runner configuration, and repository-hygiene policy keep
+their existing contracts. Tests used offline GitHub fixtures and local runners, so live GitHub,
+macOS, and hosted exact-SHA behavior remain unverified. Publication was outside this run.
+
+## 2026-12-06 v1.7.0 candidate discovery and export decisions
+
+The candidate-only fixture listed and rechecked a merged PR with 501 changed files using four
+GitHub reads per invocation and no changed-file or provider requests. The new and legacy selection
+paths staged identical filenames and draft bytes for the same input. Account, role, and observed
+evidence changes blocked the entire selection before any draft write. Partial coverage and
+existing-file preservation were tested separately.
+
+All Contributors review preserved the default proposal bytes with no decisions. Explicit review
+and custom types, a confirmed login rename, and existing linked contributions were verified in
+the proposal. A changed or missing record, stale login, unknown type, and competing rename targets
+blocked proposal writes. `all-contributors-cli` 6.26.1 and `@all-contributors/cli` 7.2.0 both
+generated two Markdown tables from a proposal with the renamed reviewer and original linked credit.
+
+Windows `check` passed type checking and 1,150 of 1,154 tests, with zero failures and four
+POSIX-only permission tests skipped. Lint, format, docs, migration compatibility, smoke, bundle
+freshness, and whitespace checks passed. Ubuntu WSL passed the build, 63 focused tests, migration
+compatibility, and Action bundle freshness. On both systems, installed-package verification
+covered the candidate and export changes plus both directions of review compatibility with the
+published CLI `1.1.0`. On Ubuntu WSL the same package verification and the four POSIX permission
+tests also passed on Node 24.23.0.
+
+ADR 0067, the product specification and tracker, package ownership, and CLI contracts document the
+new features. The shared-code changes regenerate the Action bundle and keep the Action entry point,
+inputs, outputs, permissions, and runners unchanged. The main ledger and draft/manifest schemas,
+DB, dependencies, and repository-hygiene policy are unchanged. Live remote API and macOS runs,
+exact-SHA hosted verification, and publication were not performed.
+
+## 2026-12-06 v1.6.0 derived output checks and installed CLI verification
+
+In-place rebuild checks and workspace status share the derived-only comparison. The existing
+separate-destination check still verifies its copied ledger. At 10,000 synthetic records, both
+rendering paths produced byte-identical derived output and the comparison skipped 8,084,696 bytes
+of ledger serialization. Five alternating Windows planner samples gave medians of 2,811 ms for the
+full render and 2,662 ms for the derived render. These are local planner timings.
+
+Opt-in workspace observation tests cover a held writer lock, one intervening output change, and
+repeated config and ledger changes. They verify the retry limit, the distinct unstable and drift
+results, and the unchanged default result shape. The command leaves the checked files and writer
+lock intact. The check is based on file metadata and lock observations.
+
+The packed CLI ran candidate staging against offline GitHub read fixtures, HTML review, batch
+approval, All Contributors export, and workspace status. With the installed npm CLI `1.1.0`, it
+produced byte-identical review manifests in each inbox, approved manifests in both directions,
+produced identical ledgers, and passed both CLIs' in-place rebuild checks. Windows `check` passed
+type checking with 1,145 of 1,149 tests passing, zero failures, and four POSIX permission tests
+skipped. There were 43 focused CLI tests and four focused rebuild-check cases. Lint, format,
+documentation, migration compatibility, smoke, Action bundle freshness, and toolchain workflow
+actionlint checks passed.
+
+Ubuntu WSL with native Node 26.14.0 passed the build, the 43 focused CLI tests, Action bundle
+freshness, migration compatibility, and installed package verification against npm CLI `1.1.0`.
+All four POSIX permission tests skipped on Windows passed on Ubuntu WSL.
+
+ADR 0066, CLI docs, release and CI operations, and the implementation tracker record the scope.
+The optional flag and the manual toolchain workflow step extend local verification. Action inputs,
+outputs, permissions, runner matrix, persisted schemas, DB, dependencies, and repository-hygiene
+policy preserve their existing contracts. Hosted exact-SHA runs, macOS execution, and publication
+remain outside the local validation.
+
+## 2026-12-06 v1.5.0 All Contributors export and workspace status
+
+The All Contributors export tests cover mixed ledgers, case-insensitive login matches, ambiguous
+identities, existing names and custom settings, linked types, unmapped categories, automation
+filtering, and exclusive output creation. On Windows, `all-contributors-cli` 6.26.1 and
+`@all-contributors/cli` 7.2.0 both consumed the proposal in isolated fixtures and regenerated the
+two configured Markdown tables with the existing linked contribution intact. The original
+configuration, Markdown files, and canonical ledger were preserved by Clarissimi's export.
+
+The workspace report combines valid, missing, and invalid ledgers with derived output drift and
+pending, approved, and invalid draft findings. Checked files were compared byte for byte before
+and after the scan. A TypeScript configuration with a file-writing side effect left no marker
+under `workspace-status`. The established `validate-config` command still loaded that fixture.
+The standalone CLI bundle ran export, rebuild, and workspace status against a clean fixture.
+
+Windows `check` passed type checking and 1,142 of 1,146 tests, with zero failures and four POSIX
+permission tests skipped. All 40 focused CLI tests, lint, formatting, documentation, migration
+compatibility, smoke, standalone package verification, Action bundle freshness, and whitespace
+checks passed. CLI `1.1.0` and the development CLI again wrote byte-identical v1 review manifests,
+approved each other's manifests, and passed `rebuild --check` on the resulting ledgers. The Action
+bundle matched the pre-v1.5 bytes. Hosted runners and live GitHub workflows were outside the local
+validation scope. No artifacts were published.
+
+ADR 0065, product scope and tracker, CLI guide and contracts, and package ownership document the
+new commands and report. Existing CLI commands, persisted assessment and ledger formats, Action
+API, DB, dependencies, runners, and repository-hygiene policy retain their current contracts.
+
+## 2026-12-06 v1.4.0 selected contributor drafts and HTML review
+
+The candidate flow stages up to 25 explicitly selected GitHub accounts for one merged PR. Tests
+cover a reviewer, an account with both roles, an unselected candidate, and an existing author
+draft in the same inbox. Missing or duplicate IDs and existing targets leave prior drafts intact.
+Role claims link to their own review or issue references, and the new path uses no model provider.
+The HTML export works offline from the saved review manifest. Tests cover exact hashes, escaping,
+missing claim mappings in older drafts, changed manifests, and exclusive output creation.
+
+The registry-installed CLI `1.1.0` and the development CLI generated byte-identical v1 manifests
+from the candidate drafts. Each approved a manifest written by the other and both passed
+`rebuild --check` against both resulting ledgers. The Action bundle matched its pre-v1.4 bytes.
+Ego Lite opened the generated HTML directly from disk with no resource requests, showed the
+wording and evidence side by side on desktop, and stacked them at 390 CSS pixels without
+horizontal overflow. The internal issue-evidence link and keyboard toggle were exercised.
+
+Windows `check` passed type checking and 1,136 of 1,140 tests, with zero failures and four POSIX
+permission tests skipped. All 34 focused CLI tests, lint, formatting, documentation, migration
+compatibility, smoke, Action bundle freshness, standalone CLI packaging, and whitespace checks
+passed. GitHub collection was tested with injected fixtures. Hosted runners, live integrations,
+publication, and deployment were outside this local validation.
+
+ADR 0063, the product specification and tracker, the CLI guide, and the CLI command and output
+contracts document the additive CLI options and HTML export. Assessment, ledger, and review
+manifest schemas, DB, dependencies, runner settings, and repository-hygiene policy keep their
+existing contracts.
+
+## 2026-12-06 v1.3.0 shared ledger and resumable staging
+
+Single import, batch approval, rebuild, and Action staging use the indexed ledger planner.
+The CLI checks the source bytes again under its existing locks before reusing a preflight parse.
+An isolated Windows comparison against the prior ledger implementation used three samples per
+workload. At 10,000 records, median import time fell from 3,645 ms to 1,762 ms and rebuild time
+from 2,211 ms to 1,902 ms. At 1,000 records, the medians were 743 to 573 ms for import and
+622 to 502 ms for rebuild. The four generated files had identical hashes between baseline and
+current CLI for both workloads and corpus sizes. These are local samples.
+
+The opt-in live staging tests cover interrupted reads, a bounded retry budget, path conflicts,
+verified staged drafts, and the explicit decision to retry an uncertain provider call. The
+registry-installed CLI `1.1.0` and the development CLI approved each other's v1 review manifests
+and passed `rebuild --check` on the same ledger. Equivalent manifests matched byte for byte.
+The old and new Action planners produced identical manifests and staging files for a ledger with a
+historical v1 timestamp. Lint, formatting, documentation, migration compatibility, smoke, Action
+bundle freshness, and local standalone CLI package verification passed.
+The final Windows check passed type checking and 1,133 of 1,137 tests with zero failures. Four
+POSIX permission tests were skipped on Windows. Existing help examples and the invalid-ledger
+exit code are covered by the passing compatibility tests.
+
+The single-file ledger and live CLI ADRs, command contract, CLI guide, backup and restore guide,
+and implementation tracker document the scope. CLI options and the local progress format are
+additive. The Action bundle includes the common planner and read client. The workflow configuration,
+public ledger and assessment schemas, DB, dependencies, and repository-hygiene policy preserve
+their existing contracts. Hosted runners, live provider requests, and publication were outside
+this local validation.
+
+## 2026-12-06 v1.2.0 Windows validation and draft selection
+
+Windows rollback tests exercise LF and CRLF behavior in isolated Git fixtures. They verify restored
+worktree content, index blobs, refs, and a clean status after injected mid-write failures. The
+workspace pack smoke runs through the Windows pnpm command shim and passed with the default local
+installation.
+
+`review-drafts --draft <filename>` selects up to 25 pending JSON files in one inbox and saves the
+existing `clarissimi.review-batch/v1` manifest. Focused CLI tests cover an inbox with more than
+25 pending files, malformed unselected content, invalid selections, and approval of the saved
+subset. The installed npm CLI `1.1.0` and the development CLI each approved a manifest written by
+the other and passed `rebuild --check`. Equivalent manifests matched byte for byte and the ledger
+contained only the two intended records.
+
+The Windows `check` run passed type checking and 1,129 of 1,133 tests. The four POSIX permission
+cases were skipped on Windows. All eight focused rollback cases and all 55 focused CLI cases
+passed. Lint, formatting, documentation, smoke, v1 migration compatibility, Action bundle freshness,
+and Git whitespace checks passed.
+
+The command contract, ADR 0063, CLI guide, and implementation tracker document the new option.
+Action runtime and bundle, workflow runner configuration, persisted schemas, dependencies, DB,
+and repository-hygiene policy keep their existing contracts. Hosted runners and live integrations
+were outside this local validation.
+
 ## 2026-10-27 Stable 1.1.0 publication and consumer rollout
 
 Action `v1.1.0`, Marketplace Latest, moving alias `v1`, and npm `clarissimi@1.1.0` are public

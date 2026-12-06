@@ -1589,6 +1589,86 @@ exact-SHA external checks and points to the same source; existing `v0` remains a
 - keep private workspace versions at `0.0.0` and future Action and CLI release cadence independent
 - preserve existing `v0` tags and alias when publishing and validating the new `v1` alias
 
+### 47. Windows Validation and Explicit Draft Selection
+
+Source: `docs/adr/0063-add-live-cli-and-batch-review.md`, `docs/cli/command-contract.md`.
+
+Status: Implemented locally for v1.2.0.
+
+- exercise proposal and direct-commit rollback with LF and CRLF checkouts and verify restored
+  worktree bytes, index blobs, and refs
+- run workspace package smoke checks with the Windows pnpm command shim
+- select up to 25 pending drafts by filename in a shared inbox and use the existing v1 manifest
+  and approval path
+
+### 48. Shared Ledger Planning and Resumable Live Staging
+
+Source: `docs/adr/0022-keep-ledger-single-file-with-partition-path.md`,
+`docs/adr/0063-add-live-cli-and-batch-review.md`.
+
+Status: Implemented locally for v1.3.0.
+
+- reuse the ledger index within the existing CLI locks and share duplicate checks and rendering
+  with Action staging
+- record and verify safe draft progress within an opt-in local live batch
+- retry bounded transient GitHub reads and require explicit consent to repeat an uncertain
+  provider request
+
+### 49. Reviewer and Issue Reporter Drafts and Local Review Page
+
+Source: `docs/adr/0063-add-live-cli-and-batch-review.md`, `docs/cli/command-contract.md`.
+
+Status: Implemented locally for v1.4.0.
+
+- select detected accounts by stable GitHub ID and combine both roles into one draft per PR
+- review proposed wording, evidence references, claim links, and hashes in a local HTML export
+- approve the same v1 manifest through the existing hash-bound import path
+
+### 50. All Contributors Export and Local Workspace Status
+
+Source: `docs/adr/0065-add-local-export-and-workspace-status.md`, `docs/cli/command-contract.md`.
+
+Status: Implemented locally for v1.5.0.
+
+- merge approved, explicitly mapped contribution types into a separate reviewable proposal
+- preserve existing people, metadata, linked types, and custom configuration
+- report ledger validity, standard output drift, and draft readiness for selected local repositories
+- leave TypeScript configuration evaluation to the explicit single-repository CLI flow
+
+### 51. Derived Output Checks and Installed CLI Compatibility
+
+Source: `docs/adr/0066-check-derived-outputs-and-installed-cli-workflows.md` and
+`docs/cli/command-contract.md`.
+
+Status: Implemented locally for v1.6.0.
+
+- skip canonical ledger serialization when checking outputs in place
+- retry a workspace output comparison once when the optional read-only check observes a write
+- verify candidate staging, review, approval, export, and workspace status from an installed package
+- verify both directions of manifest compatibility with an exact installed CLI 1.1.0
+
+### 52. Candidate Discovery and All Contributors Export Review
+
+Source: `docs/adr/0067-list-candidates-and-review-export-decisions.md`
+
+Status: Implemented locally for v1.7.0.
+
+- list merged PR candidates using only the GitHub reads needed for candidate evidence
+- recheck selection tokens and stage the existing draft format through exclusive inbox writes
+- review and apply explicit, hashed record decisions to local All Contributors proposals
+- block stale records and ambiguous logins while retaining the default export contract
+
+### 53. Release Recognition Planning and Acknowledgments
+
+Source: `docs/adr/0068-plan-release-recognition-and-render-thanks.md`
+
+Status: Implemented locally for v1.8.0.
+
+- plan recognition across explicit repositories and PRs with isolated coverage and local findings
+- recheck selected identities and stage the existing draft format in one checkout at a time
+- render approved acknowledgments in Markdown or JSON with undated records listed separately
+- verify the installed workflows with the existing review manifest and ledger formats
+
 ## Deferred Work
 
 Deferred work stays outside the MVP unless a new ADR or product decision changes scope:

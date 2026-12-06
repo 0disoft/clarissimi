@@ -74,6 +74,15 @@ fixes. Existing command names, Action inputs and outputs, permissions, defaults,
 schemas remain compatible. All exact-source publication gates and npm maintainer approval remain
 required. Consumer workflows may intentionally follow the supported moving `v1` channel.
 
+## Compatible 1.8.0 Candidate
+
+On 2026-12-06, Action `v1.8.0` and standalone CLI `clarissimi@1.8.0` are selected for the
+accumulated v1.2 through v1.8 changes and subsequent correctness, reliability, and maintenance
+work. The CLI adds selected draft review, resumable staging, contributor discovery and export,
+workspace checks, and release planning and acknowledgments. Existing Action and CLI contracts and
+persisted schema versions remain compatible. The exact-source publication gates and npm maintainer
+approval continue to apply.
+
 ## Consequences
 
 Action consumers gain a stable major contract, and CLI consumers gain an explicit `1.x` compatibility

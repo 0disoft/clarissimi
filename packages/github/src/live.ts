@@ -1,10 +1,21 @@
-import { prepareEvidenceExcerpt, type EvidenceItemInput } from "@clarissimi/core";
+import {
+  prepareEvidenceExcerpt,
+  prepareEvidenceForProvider,
+  type EvidenceItemInput,
+} from "@clarissimi/core";
+import { validateContributorIdentity } from "@clarissimi/schemas";
 
-import { collectMergedPullRequestEvidence, GitHubEvidenceCollectionError } from "./merged-pr.js";
+import {
+  collectGitHubContributor,
+  collectMergedPullRequestEvidence,
+  GitHubEvidenceCollectionError,
+  mergedPullRequestSource,
+} from "./merged-pr.js";
 import { discoverContributorCandidates } from "./contributor-candidates.js";
 import type {
   CollectedGitHubEvidence,
   GitHubChangedFileFixture,
+  GitHubCollectionCoverage,
   GitHubMergedPullRequestFixture,
 } from "./types.js";
 
@@ -13,15 +24,23 @@ const DEFAULT_LINKED_ISSUE_LIMIT = 25;
 const DEFAULT_CHANGED_FILE_LIMIT = 100;
 const REPOSITORY_NAME_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
-export interface LiveGitHubMergedPullRequestInput {
-  readonly client: LiveGitHubClient;
+interface LiveGitHubLookupInput {
   readonly repository: string;
   readonly pullRequestNumber: number;
   readonly reviewCommentLimit?: number;
   readonly linkedIssueLimit?: number;
+}
+
+export interface LiveGitHubMergedPullRequestInput extends LiveGitHubLookupInput {
+  readonly client: LiveGitHubClient;
   readonly allowPartialFiles?: boolean;
   readonly collectContributorCandidates?: boolean;
 }
+
+export type LiveGitHubCandidateClient = Pick<
+  LiveGitHubClient,
+  "getPullRequest" | "listPullRequestReviewComments" | "listPullRequestReviews" | "getIssue"
+>;
 
 export interface LiveGitHubClient {
   getPullRequest(input: LiveGitHubPullRequestLookup): Promise<LiveGitHubPullRequest>;
@@ -118,28 +137,8 @@ export class LiveGitHubCollectionError extends Error {
 
 export async function collectLiveMergedPullRequestEvidence(
   input: LiveGitHubMergedPullRequestInput,
-): Promise<CollectedGitHubEvidence> {
-  validateLiveInput(input);
-
-  const lookup = {
-    repository: input.repository,
-    pullRequestNumber: input.pullRequestNumber,
-  };
-  const pullRequest = await input.client.getPullRequest(lookup);
-
-  if (pullRequest.number !== input.pullRequestNumber) {
-    throw new LiveGitHubCollectionError(
-      "pull_request_number_mismatch",
-      "Live GitHub collector received a pull request for a different number.",
-    );
-  }
-
-  if (normalizeOptionalString(pullRequest.mergedAt) === undefined) {
-    throw new LiveGitHubCollectionError(
-      "pull_request_not_merged",
-      "Live GitHub collector requires a merged pull request.",
-    );
-  }
+): Promise<CollectedGitHubEvidence & { readonly collectionCoverage: GitHubCollectionCoverage }> {
+  const { lookup, pullRequest } = await getMergedPullRequest(input);
 
   const reviewCommentLimit = input.reviewCommentLimit ?? DEFAULT_REVIEW_COMMENT_LIMIT;
   const [files, reviewComments] = await Promise.all([
@@ -212,6 +211,88 @@ export async function collectLiveMergedPullRequestEvidence(
   };
 }
 
+export async function collectLivePullRequestCandidates(
+  input: LiveGitHubLookupInput & { readonly client: LiveGitHubCandidateClient },
+) {
+  const { lookup, pullRequest } = await getMergedPullRequest(input);
+  const author = collectGitHubContributor(toActorFixture(pullRequest.user));
+  const source = mergedPullRequestSource(
+    lookup.repository,
+    lookup.pullRequestNumber,
+    normalizeOptionalString(pullRequest.mergedAt),
+  );
+  const commentLimit = input.reviewCommentLimit ?? DEFAULT_REVIEW_COMMENT_LIMIT;
+  let comments: readonly LiveGitHubReviewComment[] = [];
+  let reviewCommentsUnavailable = false;
+  if (commentLimit > 0) {
+    try {
+      comments = await input.client.listPullRequestReviewComments(lookup, commentLimit + 1);
+    } catch {
+      reviewCommentsUnavailable = true;
+    }
+  }
+  const issueLimit = input.linkedIssueLimit ?? DEFAULT_LINKED_ISSUE_LIMIT;
+  const issues = buildLinkedIssueItems(pullRequest, lookup.repository, issueLimit + 1);
+  const discovery = await discoverContributorCandidates({
+    client: input.client,
+    lookup,
+    author,
+    reviewComments: comments.slice(0, commentLimit),
+    linkedIssues: issues.slice(0, issueLimit),
+  });
+  const evidenceItems: EvidenceItemInput[] = [
+    ...comments.slice(0, commentLimit).map((comment): EvidenceItemInput => ({
+      kind: "review",
+      id: `review-comment:${comment.id}`,
+      ...prepareEvidenceExcerpt(comment.body ?? undefined),
+    })),
+    ...discovery.evidenceItems,
+  ];
+  return {
+    source,
+    author:
+      validateContributorIdentity(author).ok &&
+      !prepareEvidenceForProvider({
+        source,
+        items: [
+          { kind: "pull_request", id: author.id, title: author.login, url: author.profileUrl },
+        ],
+      }).redactionReport.changed
+        ? author
+        : null,
+    candidates: discovery.candidates,
+    evidenceItems,
+    coverage: {
+      reviewCommentsUnavailable,
+      reviewCommentsMayBeOmitted:
+        reviewCommentsUnavailable || commentLimit === 0 || comments.length > commentLimit,
+      linkedIssuesOmitted: issues.length > issueLimit,
+      ...discovery.coverage,
+    },
+  };
+}
+
+async function getMergedPullRequest(
+  input: LiveGitHubLookupInput & { readonly client: Pick<LiveGitHubClient, "getPullRequest"> },
+) {
+  validateLiveInput(input);
+  const lookup = { repository: input.repository, pullRequestNumber: input.pullRequestNumber };
+  const pullRequest = await input.client.getPullRequest(lookup);
+  if (pullRequest.number !== lookup.pullRequestNumber) {
+    throw new LiveGitHubCollectionError(
+      "pull_request_number_mismatch",
+      "Live GitHub collector received a pull request for a different number.",
+    );
+  }
+  if (normalizeOptionalString(pullRequest.mergedAt) === undefined) {
+    throw new LiveGitHubCollectionError(
+      "pull_request_not_merged",
+      "Live GitHub collector requires a merged pull request.",
+    );
+  }
+  return { lookup, pullRequest };
+}
+
 function toMergedPullRequestFixture(
   repository: string,
   pullRequest: LiveGitHubPullRequest,
@@ -226,10 +307,7 @@ function toMergedPullRequestFixture(
       title: pullRequest.title,
       htmlUrl: pullRequest.htmlUrl,
       mergedAt: normalizeRequiredString(pullRequest.mergedAt, "pullRequest.mergedAt"),
-      user: {
-        id: pullRequest.user.id,
-        login: pullRequest.user.login,
-      },
+      user: toActorFixture(pullRequest.user),
       labels: (pullRequest.labels ?? []).map((label) => ({ name: label.name })),
       changedFiles: files.map(toChangedFileFixture),
     },
@@ -237,17 +315,23 @@ function toMergedPullRequestFixture(
 
   assignOptional(fixture.pullRequest, "body", pullRequest.body ?? undefined);
   assignOptional(
-    fixture.pullRequest.user,
-    "htmlUrl",
-    normalizeOptionalString(pullRequest.user.htmlUrl),
-  );
-  assignOptional(fixture.pullRequest.user, "kind", pullRequest.user.kind);
-  assignOptional(
     fixture.pullRequest,
     "mergeCommitSha",
     normalizeOptionalString(pullRequest.mergeCommitSha),
   );
 
+  return fixture;
+}
+
+function toActorFixture(
+  actor: LiveGitHubActor,
+): GitHubMergedPullRequestFixture["pullRequest"]["user"] {
+  const fixture: GitHubMergedPullRequestFixture["pullRequest"]["user"] = {
+    id: actor.id,
+    login: actor.login,
+  };
+  assignOptional(fixture, "htmlUrl", normalizeOptionalString(actor.htmlUrl));
+  assignOptional(fixture, "kind", actor.kind);
   return fixture;
 }
 
@@ -344,7 +428,7 @@ function buildReviewCommentItems(
   });
 }
 
-function validateLiveInput(input: LiveGitHubMergedPullRequestInput): void {
+function validateLiveInput(input: LiveGitHubLookupInput): void {
   if (!REPOSITORY_NAME_PATTERN.test(input.repository)) {
     throw new LiveGitHubCollectionError(
       "invalid_repository",

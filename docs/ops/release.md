@@ -272,7 +272,12 @@ root and every `packages/*` manifest stay private at `0.0.0`. Before any publica
 1. Run `pnpm run verify:cli-package`. It builds the workspace, creates the ignored
    `.tmp/npm/clarissimi` staging directory, checks the exact tarball contents, installs the tarball
    with lifecycle scripts disabled into an isolated temporary consumer, and runs `clarissimi
-   --help` from that installation.
+   --help` and the offline candidate, review, approval, export, and workspace workflows from that
+   installation. An exact installed `clarissimi@1.1.0` may be supplied with
+   `node scripts/verify-standalone-cli-package.mjs --baseline-cli <path-to-dist/clarissimi.js>`
+   to verify v1 review manifests and ledgers in both directions. The manual Toolchain platform
+   smoke dispatch checks the candidate Action bundle and installed CLI on the same source across
+   Linux, Windows, and macOS.
 2. Recheck that the npm name `clarissimi` is controlled by the maintainer account and that the exact
    version does not exist. A name search done during development is not sufficient registry proof.
 3. Confirm the requested version exactly matches

@@ -540,44 +540,56 @@ test("failed commits never rewind a HEAD advanced by a hook", async () => {
   });
 });
 
-test("mid-write rollback restores tracked recognition outputs without moving HEAD", async () => {
-  await withRepository(async ({ repositoryDir, stagedOutputDir }) => {
-    const staging = await stageRecognition(stagedOutputDir);
-    await createDirectCommit({
-      repositoryDir,
-      stagedOutputDir,
-      manifest: staging.manifest,
-      targetBranch: "main",
-    });
-    const base = await git(repositoryDir, ["rev-parse", "HEAD"]);
-    const first = staging.manifest.files[0];
-    const original = await readFile(join(repositoryDir, first.path), "utf8");
-    const modified = original + "\n";
-    await writeFile(join(stagedOutputDir, first.path), modified);
-    const files = staging.manifest.files.map((file, index) =>
-      index === 0
-        ? {
-            ...file,
-            bytes: Buffer.byteLength(modified),
-            sha256: createHash("sha256").update(modified).digest("hex"),
-          }
-        : index === 1
-          ? { ...file, sha256: "0".repeat(64) }
-          : file,
-    );
-    await assert.rejects(() =>
-      createDirectCommit({
+for (const autocrlf of [false, true]) {
+  test(`mid-write rollback restores tracked recognition outputs without moving HEAD (autocrlf=${autocrlf})`, async () => {
+    await withRepository(async ({ repositoryDir, stagedOutputDir }) => {
+      await git(repositoryDir, ["config", "--local", "core.autocrlf", String(autocrlf)]);
+      const staging = await stageRecognition(stagedOutputDir);
+      await createDirectCommit({
         repositoryDir,
         stagedOutputDir,
-        manifest: { ...staging.manifest, files },
+        manifest: staging.manifest,
         targetBranch: "main",
-      }),
-    );
-    assert.equal(await readFile(join(repositoryDir, first.path), "utf8"), original);
-    assert.equal(await git(repositoryDir, ["rev-parse", "HEAD"]), base);
-    assert.equal(await git(repositoryDir, ["status", "--short"]), "");
+      });
+      const base = await git(repositoryDir, ["rev-parse", "HEAD"]);
+      const first = staging.manifest.files[0];
+      const original = await readFile(join(stagedOutputDir, first.path), "utf8");
+      const modified = original + "\n";
+      await writeFile(join(stagedOutputDir, first.path), modified);
+      const files = staging.manifest.files.map((file, index) =>
+        index === 0
+          ? {
+              ...file,
+              bytes: Buffer.byteLength(modified),
+              sha256: createHash("sha256").update(modified).digest("hex"),
+            }
+          : index === 1
+            ? { ...file, sha256: "0".repeat(64) }
+            : file,
+      );
+      await assert.rejects(
+        () =>
+          createDirectCommit({
+            repositoryDir,
+            stagedOutputDir,
+            manifest: { ...staging.manifest, files },
+            targetBranch: "main",
+          }),
+        { code: "staged_file_hash_mismatch" },
+      );
+      assert.equal(
+        await readFile(join(repositoryDir, first.path), "utf8"),
+        autocrlf ? original.replaceAll("\n", "\r\n") : original,
+      );
+      assert.equal(await git(repositoryDir, ["rev-parse", "HEAD"]), base);
+      assert.equal(
+        await git(repositoryDir, ["rev-parse", `:${first.path}`]),
+        await git(repositoryDir, ["rev-parse", `${base}:${first.path}`]),
+      );
+      assert.equal(await git(repositoryDir, ["status", "--short"]), "");
+    });
   });
-});
+}
 
 for (const [name, hook] of [
   ["tracked edit", "printf 'unexpected tracked change\\n' > README.md\ngit add README.md"],

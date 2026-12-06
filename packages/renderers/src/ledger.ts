@@ -23,15 +23,19 @@ function normalizePublicContributionRecord(
 
   const record = sanitizePublicContributionRecord(result.value.assessment);
   if (enforceRepositorySafety) {
-    const issues = findUnsafeRepositoryAssessmentFields(record);
-    if (issues.length > 0) {
-      throw new RendererValidationError(
-        "Assessment contains unsafe repository-visible text.",
-        issues,
-      );
-    }
+    assertRepositorySafePublicRecord(record);
   }
   return record;
+}
+
+export function assertRepositorySafePublicRecord(record: PublicContributionRecord): void {
+  const issues = findUnsafeRepositoryAssessmentFields(record);
+  if (issues.length > 0) {
+    throw new RendererValidationError(
+      "Assessment contains unsafe repository-visible text.",
+      issues,
+    );
+  }
 }
 
 function normalizeLegacyMergedAt(value: unknown): unknown {
@@ -72,50 +76,100 @@ export function appendPublicContributionRecord(
   existingValues: readonly unknown[],
   nextValue: unknown,
 ): readonly PublicContributionRecord[] {
-  const existingRecords = toPublicContributionRecords(existingValues);
-  assertUniqueContributionRecords(existingRecords);
-  const nextRecord = toPublicContributionRecord(nextValue);
-
-  if (existingRecords.some((record) => hasSameContributionIdentity(record, nextRecord))) {
-    throw new RendererValidationError("Contribution already exists in the selected ledger.", [
-      {
-        path: "$.source",
-        code: "duplicate_source",
-        message:
-          "A contribution from this contributor and merged pull request is already recorded.",
-      },
-    ]);
-  }
-
-  return [...existingRecords, nextRecord];
+  return IndexedContributionLedger.fromValues(existingValues).append([nextValue]);
 }
 
 export function assertUniqueContributionRecords(
   records: readonly PublicContributionRecord[],
 ): void {
+  indexContributionRecords(records);
+}
+
+function indexContributionRecords(
+  records: readonly PublicContributionRecord[],
+): Map<string, number> {
   const seen = new Map<string, number>();
 
   records.forEach((record, index) => {
     const key = contributionIdentityKey(record);
     const firstIndex = seen.get(key);
     if (firstIndex !== undefined) {
-      throw new RendererValidationError("Ledger contains duplicate contribution records.", [
-        {
-          path: `$[${index}].source`,
-          code: "duplicate_source",
-          message:
-            "Ledger records must be unique for contributor platform, contributor id, repository, event, and pull request number.",
-        },
-        {
-          path: `$[${firstIndex}].source`,
-          code: "duplicate_source_original",
-          message: "This earlier ledger record has the same contribution identity.",
-        },
-      ]);
+      throw duplicateRecords(index, firstIndex);
     }
 
     seen.set(key, index);
   });
+  return seen;
+}
+
+function duplicateRecords(index: number, firstIndex: number): RendererValidationError {
+  return new RendererValidationError("Ledger contains duplicate contribution records.", [
+    {
+      path: `$[${index}].source`,
+      code: "duplicate_source",
+      message:
+        "Ledger records must be unique for contributor platform, contributor id, repository, event, and pull request number.",
+    },
+    {
+      path: `$[${firstIndex}].source`,
+      code: "duplicate_source_original",
+      message: "This earlier ledger record has the same contribution identity.",
+    },
+  ]);
+}
+
+export class IndexedContributionLedger {
+  private constructor(
+    readonly records: readonly PublicContributionRecord[],
+    private readonly identities: ReadonlyMap<string, number>,
+    private readonly repositorySafe: boolean,
+  ) {}
+
+  static parse(input: string): IndexedContributionLedger {
+    const records = parseContributionsJsonl(input);
+    return new IndexedContributionLedger(records, indexContributionRecords(records), false);
+  }
+
+  static fromValues(values: readonly unknown[]): IndexedContributionLedger {
+    const records = toPublicContributionRecords(values);
+    return new IndexedContributionLedger(records, indexContributionRecords(records), true);
+  }
+
+  has(value: Pick<PublicContributionRecord, "contributor" | "source">): boolean {
+    return this.identities.has(contributionIdentityKey(value));
+  }
+
+  append(
+    values: readonly unknown[],
+    duplicateDiagnostics: "append" | "indexed" = "append",
+  ): readonly PublicContributionRecord[] {
+    if (!this.repositorySafe) this.records.forEach(assertRepositorySafePublicRecord);
+    if (values.length === 0) return this.records;
+    const added = new Map<string, number>();
+    return [
+      ...this.records,
+      ...values.map((value, index) => {
+        const record = toPublicContributionRecord(value);
+        const key = contributionIdentityKey(record);
+        const recordIndex = this.records.length + index;
+        const originalIndex = this.identities.get(key) ?? added.get(key);
+        if (originalIndex !== undefined) {
+          if (duplicateDiagnostics === "indexed")
+            throw duplicateRecords(recordIndex, originalIndex);
+          throw new RendererValidationError("Contribution already exists in the selected ledger.", [
+            {
+              path: "$.source",
+              code: "duplicate_source",
+              message:
+                "A contribution from this contributor and merged pull request is already recorded.",
+            },
+          ]);
+        }
+        added.set(key, recordIndex);
+        return record;
+      }),
+    ];
+  }
 }
 
 export function renderContributionsJsonl(values: readonly unknown[]): string {
@@ -216,14 +270,9 @@ export function stableStringify(value: unknown): string {
   return JSON.stringify(sortJsonValue(value));
 }
 
-function hasSameContributionIdentity(
-  left: PublicContributionRecord,
-  right: PublicContributionRecord,
-): boolean {
-  return contributionIdentityKey(left) === contributionIdentityKey(right);
-}
-
-function contributionIdentityKey(record: PublicContributionRecord): string {
+export function contributionIdentityKey(
+  record: Pick<PublicContributionRecord, "contributor" | "source">,
+): string {
   return [
     record.contributor.platform,
     record.contributor.id,

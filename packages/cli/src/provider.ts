@@ -22,46 +22,57 @@ export async function resolveRecognitionProvider(
 ): Promise<ContributionDraftProvider> {
   const configPath = getStringFlag(args, "config");
   const config = existingConfig ?? (await validateConfigFile(io.cwd, configPath)).config;
+  return createRecognitionProvider(recognitionProviderSettings(args, config), io);
+}
+
+type ProviderSettings =
+  | { readonly id: "fake" }
+  | {
+      readonly id: "openai-compatible";
+      readonly model: string;
+      readonly endpoint: string | undefined;
+      readonly endpointTrust: ConfigProviderEndpointTrust | undefined;
+      readonly thinking: ConfigProviderThinking | undefined;
+    };
+
+export function recognitionProviderSettings(args: ParsedArgs, config: CliConfig): ProviderSettings {
   const providerId = getStringFlag(args, "provider") ?? config.provider ?? "fake";
   if (!isConfigProvider(providerId)) {
     throw new CliUsageError(`Unsupported provider: ${providerId}`);
   }
 
-  if (providerId === "fake") {
-    return createFakeContributionDraftProvider();
-  }
+  if (providerId === "fake") return { id: "fake" };
+  return {
+    id: providerId,
+    model: requiredProviderOption(
+      getStringFlag(args, "provider-model") ?? config.providerModel,
+      "provider model",
+      "--provider-model or config providerModel",
+    ),
+    endpoint: getStringFlag(args, "provider-endpoint") ?? config.providerEndpoint,
+    endpointTrust: parseProviderEndpointTrust(
+      getStringFlag(args, "provider-endpoint-trust") ?? config.providerEndpointTrust,
+    ),
+    thinking: parseProviderThinking(
+      getStringFlag(args, "provider-thinking") ?? config.providerThinking,
+    ),
+  };
+}
 
-  if (providerId === "openai-compatible") {
-    const options: Parameters<typeof createOpenAiCompatibleContributionDraftProvider>[0] = {
-      model: requiredProviderOption(
-        getStringFlag(args, "provider-model") ?? config.providerModel,
-        "provider model",
-        "--provider-model or config providerModel",
-      ),
-      token: requiredProviderToken(io.env ?? process.env),
-    };
-    assignOptional(options, "fetch", io.fetch);
-    assignOptional(
-      options,
-      "endpoint",
-      getStringFlag(args, "provider-endpoint") ?? config.providerEndpoint,
-    );
-    assignOptional(
-      options,
-      "endpointTrust",
-      parseProviderEndpointTrust(
-        getStringFlag(args, "provider-endpoint-trust") ?? config.providerEndpointTrust,
-      ),
-    );
-    assignOptional(
-      options,
-      "thinking",
-      parseProviderThinking(getStringFlag(args, "provider-thinking") ?? config.providerThinking),
-    );
-    return createOpenAiCompatibleContributionDraftProvider(options);
-  }
-
-  throw new CliUsageError(`Unsupported provider: ${providerId}`);
+export function createRecognitionProvider(
+  settings: ProviderSettings,
+  io: CliIo,
+): ContributionDraftProvider {
+  if (settings.id === "fake") return createFakeContributionDraftProvider();
+  const options: Parameters<typeof createOpenAiCompatibleContributionDraftProvider>[0] = {
+    model: settings.model,
+    token: requiredProviderToken(io.env ?? process.env),
+  };
+  assignOptional(options, "fetch", io.fetch);
+  assignOptional(options, "endpoint", settings.endpoint);
+  assignOptional(options, "endpointTrust", settings.endpointTrust);
+  assignOptional(options, "thinking", settings.thinking);
+  return createOpenAiCompatibleContributionDraftProvider(options);
 }
 
 function requiredProviderOption(value: string | undefined, label: string, source: string): string {

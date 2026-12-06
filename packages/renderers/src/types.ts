@@ -91,11 +91,14 @@ export interface MaintainerRecentRecognitionShareDocument {
   readonly contributors: readonly MaintainerRecentRecognitionShareContributor[];
 }
 
-export interface RenderedRecognitionOutputs {
-  readonly contributionsJsonl: string;
+export interface RenderedDerivedRecognitionOutputs {
   readonly contributorsJson: string;
   readonly contributorsMarkdown: string;
   readonly staticDataJson: string;
+}
+
+export interface RenderedRecognitionOutputs extends RenderedDerivedRecognitionOutputs {
+  readonly contributionsJsonl: string;
 }
 
 export class RendererValidationError extends Error {

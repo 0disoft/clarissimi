@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, sep, win32 } from "node:path";
+import { dirname, join, relative, resolve, sep, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
@@ -10,6 +10,10 @@ import {
   standaloneCliPackagePaths,
   validateStandaloneCliPackageManifest,
 } from "./build-standalone-cli-package.mjs";
+import {
+  installedCliInvoker,
+  verifyInstalledCliMaintenance,
+} from "./verify-installed-cli-maintenance.mjs";
 
 const defaultRepoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const allowedPackageFiles = new Set(["LICENSE", "README.md", "dist/clarissimi.js", "package.json"]);
@@ -17,6 +21,21 @@ const allowedPackageFiles = new Set(["LICENSE", "README.md", "dist/clarissimi.js
 export async function verifyStandaloneCliPackage(options = {}) {
   const repoRoot = options.repoRoot ?? defaultRepoRoot;
   const runCommand = options.runCommand ?? runChildCommand;
+  const baselineCli = options.baselineCli === undefined ? undefined : resolve(options.baselineCli);
+  if (baselineCli !== undefined) {
+    const installed = JSON.parse(
+      await readFile(join(dirname(dirname(baselineCli)), "package.json"), "utf8"),
+    );
+    if (
+      installed.name !== "clarissimi" ||
+      installed.version !== "1.1.0" ||
+      resolve(dirname(dirname(baselineCli)), installed.bin?.clarissimi ?? "") !== baselineCli
+    )
+      throw new Error(
+        "Compatibility verification requires the installed clarissimi@1.1.0 executable.",
+      );
+    await access(baselineCli);
+  }
   const { manifest, outputDir } = await buildStandaloneCliPackage({ repoRoot });
   const npmInvocation = await resolveNpmInvocation(options);
   const issues = validateStandaloneCliPackageManifest(manifest);
@@ -94,6 +113,13 @@ export async function verifyStandaloneCliPackage(options = {}) {
       throw new Error("Installed standalone CLI help wrote unexpected stderr output.");
     }
     await verifyInstalledCliWorkflow({ installedCli, repoRoot, tempRoot, runCommand });
+    await verifyInstalledCliMaintenance({
+      installedCli,
+      baselineCli,
+      repoRoot,
+      tempRoot,
+      runCommand,
+    });
   } finally {
     await rm(tempRoot, { force: true, recursive: true });
   }
@@ -114,21 +140,7 @@ async function verifyInstalledCliWorkflow({ installedCli, repoRoot, tempRoot, ru
   const ledger = join(cwd, "canonical.jsonl");
   const outDir = join(cwd, "outputs");
   await writeFile(input, `${JSON.stringify(draft)}\n`, "utf8");
-  const invoke = async (command, args, expectedExitCode = 0) => {
-    const result = await runCommand(process.execPath, [installedCli, command, ...args, "--json"], {
-      cwd,
-      expectedExitCode,
-    });
-    const value = JSON.parse(result.stdout);
-    if (
-      result.stderr !== "" ||
-      value.ok !== (expectedExitCode === 0) ||
-      value.command !== command
-    ) {
-      throw new Error(`Installed CLI ${command} did not return its expected result contract.`);
-    }
-    return value;
-  };
+  const invoke = installedCliInvoker(installedCli, runCommand, cwd);
   const staged = await invoke("stage-draft", ["--draft", input, "--drafts-dir", draftsDir]);
   if (
     staged.approvalStatus !== "draft" ||
@@ -317,5 +329,10 @@ function runChildCommand(command, args, options) {
 }
 
 if (process.argv[1] !== undefined && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  await verifyStandaloneCliPackage();
+  const args = process.argv.slice(2);
+  if (args.length !== 0 && (args.length !== 2 || args[0] !== "--baseline-cli" || !args[1]))
+    throw new Error(
+      "Usage: node scripts/verify-standalone-cli-package.mjs [--baseline-cli <path>]",
+    );
+  await verifyStandaloneCliPackage({ baselineCli: args[1] });
 }

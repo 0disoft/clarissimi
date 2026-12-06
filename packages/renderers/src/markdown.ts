@@ -182,7 +182,7 @@ function renderEvidenceLinks(recognition: PublicRecognitionSummary): string {
     .join(" ");
 }
 
-function normalizeMarkdownLinkDestination(value: string, path: string): string {
+export function normalizeMarkdownLinkDestination(value: string, path: string): string {
   return normalizeSafeHttpsUrl(value, path, "Markdown")
     .replaceAll("(", "%28")
     .replaceAll(")", "%29");
@@ -193,7 +193,7 @@ function normalizeTitle(value: string | undefined): string {
   return normalized === undefined || normalized.length === 0 ? "Contributors" : normalized;
 }
 
-function escapeMarkdown(value: string): string {
+export function escapeMarkdown(value: string): string {
   return value.replace(/([\\`*_{}[\]()#+.!|-])/g, "\\$1");
 }
 

@@ -14,6 +14,7 @@ export interface CliFlagSpec {
   readonly description: string;
   readonly valueLabel?: string;
   readonly values?: readonly string[];
+  readonly repeatable?: true;
 }
 
 export interface CliPositionalSpec {
@@ -26,6 +27,7 @@ export interface CliCommandSpec {
   readonly name: string;
   readonly description: string;
   readonly usage: string;
+  readonly additionalUsage?: string;
   readonly flags: readonly CliFlagSpec[];
   readonly positionals?: readonly CliPositionalSpec[];
 }
@@ -90,6 +92,8 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     description: "Create recognition drafts from fixtures or selected merged GitHub PRs.",
     usage:
       "clarissimi recognize (--fixture <path> | --github-fixture <path>) --mode dry-run [--config <path>] [--markdown-summary none|table|gallery] [--exclude-automation-contributors] [--provider <id>] [--provider-model <model>] [--provider-endpoint <url>] [--provider-endpoint-trust public|private-network] [--provider-thinking disabled] [--json]",
+    additionalUsage:
+      "clarissimi recognize (--pr <url> | --repo <owner/name> --prs <numbers>) [--mode dry-run|stage-draft] [--progress <path> [--resume [--retry-provider]] | --candidate <account-id> ...] [--config <path>] [--json]",
     flags: [
       {
         name: "pr",
@@ -108,6 +112,23 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
       },
       { name: "drafts-dir", description: "Select the live stage-draft inbox.", valueLabel: "path" },
       { name: "allow-partial", description: "Allow bounded file collection and report omissions." },
+      {
+        name: "candidate",
+        description:
+          "Stage a detected reviewer or issue reporter by GitHub account ID for one PR. Repeat to select more candidates.",
+        valueLabel: "account-id",
+        repeatable: true,
+      },
+      {
+        name: "progress",
+        description: "Save progress for a live stage-draft batch.",
+        valueLabel: "path",
+      },
+      { name: "resume", description: "Resume a previously saved batch with the same options." },
+      {
+        name: "retry-provider",
+        description: "Allow another call for an uncertain provider outcome when resuming.",
+      },
       {
         name: "fixture",
         description: "Read a Clarissimi evidence fixture.",
@@ -182,7 +203,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     name: "review-drafts",
     description: "Review a hash-bound batch, then explicitly approve and import it together.",
     usage:
-      "clarissimi review-drafts --review <path> [--drafts-dir <path> | --approve] [--ledger <path>] [--out-dir <path>] [--config <path>] [--json]",
+      "clarissimi review-drafts --review <path> [[--drafts-dir <path>] [--draft <filename> ...] | --approve [--ledger <path>] [--out-dir <path>]] [--config <path>] [--json]",
     flags: [
       {
         name: "review",
@@ -194,6 +215,12 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
         description: "Select an inbox when generating the review.",
         valueLabel: "path",
       },
+      {
+        name: "draft",
+        description: "Select a JSON filename in the inbox. Repeat for up to 25 drafts.",
+        valueLabel: "filename",
+        repeatable: true,
+      },
       { name: "approve", description: "Approve the reviewed hashes and import this batch." },
       {
         name: "out-dir",
@@ -204,6 +231,17 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
       CONFIG_FLAG,
       MARKDOWN_SUMMARY_FLAG,
       EXCLUDE_AUTOMATION_FLAG,
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "render-review",
+    description: "Render a saved draft review manifest as a local HTML page.",
+    usage: "clarissimi render-review --review <path> --out <path.html> [--json]",
+    flags: [
+      { name: "review", description: "Read a saved review manifest.", valueLabel: "path" },
+      { name: "out", description: "Create a new local HTML file.", valueLabel: "path.html" },
       JSON_FLAG,
       HELP_FLAG,
     ],
@@ -288,6 +326,135 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
       },
       CONFIG_FLAG,
       EXCLUDE_AUTOMATION_FLAG,
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "recognize-candidates",
+    description: "List merged PR reviewers and linked-issue authors or stage checked selections.",
+    usage:
+      "clarissimi recognize-candidates (--pr <url> | --repo <owner/name> --prs <numbers>) [--select <token> ... [--drafts-dir <path>]] [--json]",
+    flags: [
+      {
+        name: "pr",
+        description: "Select one merged github.com pull request URL.",
+        valueLabel: "url",
+      },
+      {
+        name: "repo",
+        description: "Select a GitHub repository for --prs.",
+        valueLabel: "owner/name",
+      },
+      {
+        name: "prs",
+        description: "Select up to 25 comma-separated merged PR numbers.",
+        valueLabel: "numbers",
+      },
+      {
+        name: "select",
+        description: "Recheck and stage a token from an earlier candidate list for one PR.",
+        valueLabel: "token",
+        repeatable: true,
+      },
+      { name: "drafts-dir", description: "Select the inbox for --select.", valueLabel: "path" },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "export-all-contributors",
+    description: "Create a reviewable All Contributors proposal from an approved ledger.",
+    usage:
+      "clarissimi export-all-contributors --out <proposal.json> [--all-contributorsrc <path>] [--ledger <path>] [--repo <owner/name>] [--exclude-automation-contributors] [--json]",
+    additionalUsage:
+      "clarissimi export-all-contributors (--review | --decisions <path>) [--out <proposal.json>] [--all-contributorsrc <path>] [--ledger <path>] [--repo <owner/name>] [--exclude-automation-contributors] [--json]",
+    flags: [
+      { name: "out", description: "Create a separate JSON proposal file.", valueLabel: "path" },
+      { name: "review", description: "Show proposed changes, record hashes, and conflicts." },
+      {
+        name: "decisions",
+        description: "Review an explicit ledger-bound mapping decisions file.",
+        valueLabel: "path",
+      },
+      {
+        name: "all-contributorsrc",
+        description: "Use an existing All Contributors configuration.",
+        valueLabel: "path",
+      },
+      {
+        name: "repo",
+        description: "Select a GitHub repository from the ledger.",
+        valueLabel: "owner/name",
+      },
+      LEDGER_FLAG,
+      EXCLUDE_AUTOMATION_FLAG,
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "release-plan",
+    description:
+      "Check recognition for selected PRs across local repositories or stage selected drafts.",
+    usage:
+      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ...] [--json]",
+    flags: [
+      {
+        name: "scope",
+        description: "Read the local repository and PR scope file.",
+        valueLabel: "path",
+      },
+      { name: "out", description: "Exclusively save the release plan JSON.", valueLabel: "path" },
+      {
+        name: "select",
+        description: "Recheck and stage a selection token from the release plan.",
+        valueLabel: "token",
+        repeatable: true,
+      },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "release-notes",
+    description:
+      "Create Markdown or JSON acknowledgments from approved records within a merge-date window.",
+    usage:
+      "clarissimi release-notes --scope <path> --from <date> --until <date> --out <notes.md|notes.json> [--json]",
+    flags: [
+      { name: "scope", description: "Read the local repository scope file.", valueLabel: "path" },
+      {
+        name: "from",
+        description: "Include merges starting on this UTC date (YYYY-MM-DD).",
+        valueLabel: "date",
+      },
+      {
+        name: "until",
+        description: "Exclude merges on or after this UTC date (YYYY-MM-DD).",
+        valueLabel: "date",
+      },
+      { name: "out", description: "Exclusively save a Markdown or JSON file.", valueLabel: "path" },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "workspace-status",
+    description:
+      "Check local ledgers, derived outputs, and draft inboxes across selected repositories.",
+    usage: "clarissimi workspace-status --repo <path> [--repo <path> ...] [--consistent] [--json]",
+    flags: [
+      {
+        name: "repo",
+        description: "Check one local repository path. Repeat to check up to 25 repositories.",
+        valueLabel: "path",
+        repeatable: true,
+      },
+      {
+        name: "consistent",
+        description: "Retry the derived output check once if a write is observed.",
+      },
       JSON_FLAG,
       HELP_FLAG,
     ],
@@ -386,6 +553,7 @@ export function renderCliCommandHelp(spec: CliCommandSpec): string {
     "",
     "Usage:",
     `  ${spec.usage}`,
+    ...(spec.additionalUsage === undefined ? [] : [`  ${spec.additionalUsage}`]),
     ...(arguments_.length === 0 ? [] : ["", "Arguments:", ...renderHelpEntries(arguments_)]),
     "",
     "Options:",

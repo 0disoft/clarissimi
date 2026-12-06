@@ -1,5 +1,6 @@
 import { deriveContributorProfiles } from "./contributors.js";
 import type { ContributorDisplayOptions } from "./contributors.js";
+import { escapeHtml } from "./html.js";
 import { normalizeSafeHttpsUrl } from "./safe-url.js";
 import type { ContributorRecognitionProfile, PublicRecognitionSummary } from "./types.js";
 
@@ -121,15 +122,6 @@ function normalizeTitle(
   );
   const repository = repositories.size === 1 ? repositories.values().next().value : undefined;
   return repository === undefined ? "Contributors" : `${repository} contributors`;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 function escapeHtmlAttribute(value: string): string {

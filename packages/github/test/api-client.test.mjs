@@ -344,6 +344,28 @@ test("GitHub API client validates transport budgets before requests", () => {
   );
 });
 
+test("opt-in transient retries share a client budget and leave rate-limited reads alone", async () => {
+  const statuses = [429, 503, 503, 503, 503, 503];
+  const request = { repository: "sample/project", pullRequestNumber: 42 };
+  const client = createGitHubApiClient({
+    transientReadRetries: 2,
+    fetch: async (_url, init) => {
+      assert.equal(init.method, "GET");
+      const status = statuses.shift();
+      assert.notEqual(status, undefined);
+      return new Response(null, { status });
+    },
+  });
+  await assert.rejects(client.getPullRequest(request), { code: "rate_limited" });
+  assert.equal(statuses.length, 5);
+  await assert.rejects(client.getPullRequest(request), { code: "server_error" });
+  assert.equal(statuses.length, 3);
+  await assert.rejects(client.getPullRequest(request), { code: "server_error" });
+  assert.equal(statuses.length, 1);
+  await assert.rejects(client.getPullRequest(request), { code: "server_error" });
+  assert.deepEqual(statuses, []);
+});
+
 function jsonResponse(body, status = 200) {
   return {
     ok: status >= 200 && status < 300,

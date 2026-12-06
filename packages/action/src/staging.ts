@@ -5,10 +5,10 @@ import { dirname, isAbsolute, join, normalize, sep } from "node:path";
 import { canPublishAssessment } from "@clarissimi/core";
 import {
   RENDERED_OUTPUT_PATHS,
-  appendPublicContributionRecord,
+  IndexedContributionLedger,
   draftReviewPathForAssessment,
   renderDraftReviewJson,
-  renderRecognitionOutputs,
+  planRecognitionOutputs,
   toDraftReviewRecord,
   type RenderedRecognitionOutputs,
 } from "@clarissimi/renderers";
@@ -23,7 +23,7 @@ import { assertSafeStagingDirectory } from "./staging-directory.js";
 export interface ProposalOutputStagingInput {
   readonly outputDir: string;
   readonly assessments: readonly unknown[];
-  readonly existingRecords?: readonly unknown[];
+  readonly existingRecords?: readonly unknown[] | IndexedContributionLedger;
   readonly redactionMatchCount: number;
   readonly markdownSummary?: ConfigMarkdownSummary;
   readonly includeAutomationContributors?: boolean;
@@ -69,11 +69,11 @@ export async function stageProposalRecognitionOutputs(
 ): Promise<ProposalOutputStagingResult> {
   const assessments = toPublishableAssessments(input.assessments);
   const source = requireSingleSource(assessments);
-  const records = assessments.reduce<readonly unknown[]>(
-    (currentRecords, assessment) => appendPublicContributionRecord(currentRecords, assessment),
-    input.existingRecords ?? [],
-  );
-  const outputs = renderRecognitionOutputs(records, {
+  const ledger =
+    input.existingRecords instanceof IndexedContributionLedger
+      ? input.existingRecords
+      : IndexedContributionLedger.fromValues(input.existingRecords ?? []);
+  const { outputs } = planRecognitionOutputs(ledger, assessments, {
     ...(input.markdownSummary === undefined ? {} : { summary: input.markdownSummary }),
     ...(input.includeAutomationContributors === undefined
       ? {}

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { checkExternalDraftApproval, prepareEvidenceForProvider } from "@clarissimi/core";
 import {
   CONTRIBUTIONS_JSONL_PATH,
-  parseContributionsJsonl,
+  IndexedContributionLedger,
   RendererValidationError,
 } from "@clarissimi/renderers";
 import {
@@ -393,14 +393,16 @@ function validateSourceCommentInput(
   }
 }
 
-async function readExistingRecognitionRecords(repositoryDir: string): Promise<readonly unknown[]> {
+async function readExistingRecognitionRecords(
+  repositoryDir: string,
+): Promise<IndexedContributionLedger> {
   const ledgerPath = join(repositoryDir, CONTRIBUTIONS_JSONL_PATH);
 
   try {
-    return parseContributionsJsonl(await readFile(ledgerPath, "utf8"));
+    return IndexedContributionLedger.parse(await readFile(ledgerPath, "utf8"));
   } catch (error) {
     if (isNodeError(error) && error.code === "ENOENT") {
-      return [];
+      return IndexedContributionLedger.fromValues([]);
     }
 
     throw error;

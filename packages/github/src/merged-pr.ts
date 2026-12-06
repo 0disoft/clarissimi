@@ -105,15 +105,9 @@ export function collectMergedPullRequestEvidence(
   const pullRequest = fixture.pullRequest;
   const pullRequestNumber = normalizePositiveInteger(pullRequest.number, "pullRequest.number");
   const title = normalizeRequiredString(pullRequest.title, "pullRequest.title");
-  const mergedAt = normalizeOptionalDateTime(pullRequest.mergedAt, "pullRequest.mergedAt");
+  const source = mergedPullRequestSource(repository, pullRequestNumber, pullRequest.mergedAt);
   const pullRequestUrl = normalizeOptionalHttpsUrl(pullRequest.htmlUrl, "pullRequest.htmlUrl");
   const contributor = collectGitHubContributor(pullRequest.user);
-  const source: RecognitionSource = {
-    repository,
-    event: "merged_pull_request",
-    pullRequestNumber,
-  };
-  assignOptional(source, "mergedAt", mergedAt);
 
   const items = [
     buildPullRequestItem(pullRequestNumber, title, pullRequest.body, pullRequestUrl),
@@ -129,6 +123,16 @@ export function collectMergedPullRequestEvidence(
       items: dedupeEvidenceItems(items),
     },
   };
+}
+
+export function mergedPullRequestSource(
+  repository: string,
+  pullRequestNumber: number,
+  mergedAt: string | undefined,
+): RecognitionSource {
+  const source: RecognitionSource = { repository, event: "merged_pull_request", pullRequestNumber };
+  assignOptional(source, "mergedAt", normalizeOptionalDateTime(mergedAt, "pullRequest.mergedAt"));
+  return source;
 }
 
 export function collectGitHubContributor(user: GitHubActorFixture): ContributorIdentity {

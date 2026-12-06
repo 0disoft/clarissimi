@@ -171,9 +171,6 @@ function runGit(repositoryDir, args) {
 
 // packages/action/dist/branch-writer.js
 import { spawn as spawn2 } from "node:child_process";
-import { createHash as createHash2 } from "node:crypto";
-import { lstat, mkdir, readFile as readFile2, realpath, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute as isAbsolute2, join as join2, normalize as normalize2, relative, sep as sep2 } from "node:path";
 
 // packages/action/dist/branch-writer-support.js
 import { isAbsolute, join, normalize, sep } from "node:path";
@@ -303,6 +300,60 @@ async function restoreOwnedPaths(repositoryDir, originalRef, files, runGit4) {
   }
 }
 
+// packages/action/dist/repository-output.js
+import { createHash as createHash2 } from "node:crypto";
+import { lstat, mkdir, readFile as readFile2, realpath, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute as isAbsolute2, join as join2, normalize as normalize2, relative, sep as sep2 } from "node:path";
+async function readVerifiedStagedFile(stagedOutputDir, file) {
+  const content = await readFile2(join2(stagedOutputDir, file.path));
+  if (createHash2("sha256").update(content).digest("hex") !== file.sha256) {
+    throw new ProposalBranchWriterError("staged_file_hash_mismatch", `Staged file hash does not match manifest for ${file.path}.`);
+  }
+  if (content.byteLength !== file.bytes) {
+    throw new ProposalBranchWriterError("staged_file_size_mismatch", `Staged file byte count does not match manifest for ${file.path}.`);
+  }
+  return content;
+}
+async function writeStagedRepositoryFiles(input) {
+  for (const file of input.manifest.files) {
+    assertOwnedStagedPath(file);
+    await assertSafeRepositoryOutputPath(input.repositoryDir, file.path);
+    const content = await readVerifiedStagedFile(input.stagedOutputDir, file);
+    const destination = join2(input.repositoryDir, file.path);
+    await mkdir(dirname(destination), { recursive: true });
+    await writeFile(destination, content);
+  }
+}
+async function assertSafeRepositoryOutputPath(repositoryDir, path) {
+  const repositoryRoot = await realpath(repositoryDir);
+  let currentPath = repositoryRoot;
+  for (const segment of normalize2(path).split(sep2)) {
+    currentPath = join2(currentPath, segment);
+    try {
+      const stats = await lstat(currentPath);
+      if (stats.isSymbolicLink() || stats.isFile() && stats.nlink > 1) {
+        throw unsafeRepositoryOutputPathError();
+      }
+      const resolvedPath = await realpath(currentPath);
+      const relativePath = relative(repositoryRoot, resolvedPath);
+      if (relativePath === ".." || relativePath.startsWith(`..${sep2}`) || isAbsolute2(relativePath)) {
+        throw unsafeRepositoryOutputPathError();
+      }
+    } catch (error) {
+      if (isNodeError(error) && error.code === "ENOENT") {
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+function unsafeRepositoryOutputPathError() {
+  return new ProposalBranchWriterError("unsafe_repository_output_path", "Proposal output paths must not traverse symbolic links, junctions, hard links, or the repository boundary.");
+}
+function isNodeError(error) {
+  return error instanceof Error && "code" in error;
+}
+
 // packages/action/dist/branch-writer.js
 var proposalCommitAuthorName = "Clarissimi Bot";
 var proposalCommitAuthorEmail = "clarissimi-bot@users.noreply.github.com";
@@ -322,13 +373,7 @@ async function writeProposalBranch(input) {
   const previousProposalSha = await assertExistingProposalBranchIsOwned(input.repositoryDir, baseCommitSha, branchName, input.manifest.files);
   if (previousProposalSha !== void 0) {
     for (const file of input.manifest.files) {
-      const content = await readFile2(join2(input.stagedOutputDir, file.path));
-      if (createHash2("sha256").update(content).digest("hex") !== file.sha256) {
-        throw new ProposalBranchWriterError("staged_file_hash_mismatch", `Staged file hash does not match manifest for ${file.path}.`);
-      }
-      if (content.byteLength !== file.bytes) {
-        throw new ProposalBranchWriterError("staged_file_size_mismatch", `Staged file byte count does not match manifest for ${file.path}.`);
-      }
+      const content = await readVerifiedStagedFile(input.stagedOutputDir, file);
       const existing = await runGit2(input.repositoryDir, [
         "show",
         `${previousProposalSha}:${file.path}`
@@ -460,50 +505,7 @@ async function assertCleanWorktree(repositoryDir) {
   }
 }
 async function writeStagedFilesToRepository(input) {
-  for (const file of input.manifest.files) {
-    assertOwnedStagedPath(file);
-    await assertSafeRepositoryOutputPath(input.repositoryDir, file.path);
-    const content = await readFile2(join2(input.stagedOutputDir, file.path));
-    const sha256 = createHash2("sha256").update(content).digest("hex");
-    if (sha256 !== file.sha256) {
-      throw new ProposalBranchWriterError("staged_file_hash_mismatch", `Staged file hash does not match manifest for ${file.path}.`);
-    }
-    if (content.byteLength !== file.bytes) {
-      throw new ProposalBranchWriterError("staged_file_size_mismatch", `Staged file byte count does not match manifest for ${file.path}.`);
-    }
-    const destination = join2(input.repositoryDir, file.path);
-    await mkdir(dirname(destination), { recursive: true });
-    await writeFile(destination, content);
-  }
-}
-async function assertSafeRepositoryOutputPath(repositoryDir, path) {
-  const repositoryRoot = await realpath(repositoryDir);
-  let currentPath = repositoryRoot;
-  for (const segment of normalize2(path).split(sep2)) {
-    currentPath = join2(currentPath, segment);
-    try {
-      const stats = await lstat(currentPath);
-      if (stats.isSymbolicLink() || stats.isFile() && stats.nlink > 1) {
-        throw unsafeRepositoryOutputPathError();
-      }
-      const resolvedPath = await realpath(currentPath);
-      const relativePath = relative(repositoryRoot, resolvedPath);
-      if (relativePath === ".." || relativePath.startsWith(`..${sep2}`) || isAbsolute2(relativePath)) {
-        throw unsafeRepositoryOutputPathError();
-      }
-    } catch (error) {
-      if (isNodeError(error) && error.code === "ENOENT") {
-        continue;
-      }
-      throw error;
-    }
-  }
-}
-function unsafeRepositoryOutputPathError() {
-  return new ProposalBranchWriterError("unsafe_repository_output_path", "Proposal output paths must not traverse symbolic links, junctions, hard links, or the repository boundary.");
-}
-function isNodeError(error) {
-  return error instanceof Error && "code" in error;
+  await writeStagedRepositoryFiles(input);
 }
 async function changedFilesFromBase(repositoryDir, baseBranch, branchName) {
   return readChangedFiles(repositoryDir, `${baseBranch}..${branchName}`, runGit2, () => new ProposalBranchWriterError("git_command_failed", "Git history inspection failed while verifying proposal changes."));
@@ -597,14 +599,8 @@ async function createDirectCommit(input) {
   if (input.expectedHeadSha !== void 0 && input.expectedHeadSha !== baseCommitSha) {
     throw new DirectCommitError("expected_head_mismatch", "Direct commit mode refuses to write because HEAD does not match the expected source commit.");
   }
-  const writerInput = {
-    repositoryDir: input.repositoryDir,
-    stagedOutputDir: input.stagedOutputDir,
-    manifest: input.manifest,
-    baseBranch: input.targetBranch
-  };
   try {
-    await writeStagedFilesToRepository(writerInput);
+    await writeStagedRepositoryFiles(input);
     await git3(input.repositoryDir, ["add", "--", ...input.manifest.files.map((file) => file.path)]);
     const commitCreated = await hasCachedChanges2(input.repositoryDir);
     if (commitCreated) {
@@ -772,39 +768,55 @@ function createGitHubApiClient(options = {}) {
   const fetchImpl = options.fetch ?? fetch;
   const timeoutMs = positiveIntegerOption(options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS, "timeoutMs");
   const maxResponseBytes = positiveIntegerOption(options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES, "maxResponseBytes");
+  let retriesRemaining = options.transientReadRetries ?? 0;
+  if (!Number.isInteger(retriesRemaining) || retriesRemaining < 0 || retriesRemaining > 3) {
+    throw new GitHubApiClientError("invalid_options", "Transient read retries must be between 0 and 3.");
+  }
+  const request = async (url, publicOnly = false) => {
+    const token = publicOnly ? void 0 : options.token;
+    const read = () => requestJson(fetchImpl, token, url, timeoutMs, maxResponseBytes);
+    try {
+      return await read();
+    } catch (error) {
+      if (retriesRemaining === 0 || !(error instanceof GitHubApiClientError) || !error.retryable || error.code === "rate_limited")
+        throw error;
+      retriesRemaining -= 1;
+      return read();
+    }
+  };
   return {
     async getPullRequest(input) {
-      const response = await requestJson(fetchImpl, options.token, `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}`, timeoutMs, maxResponseBytes);
+      const response = await request(`${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}`);
       return parsePullRequest(response);
     },
     async listPullRequestFiles(input, limit = DEFAULT_PAGE_SIZE, allowPartial = false) {
-      const response = await requestPaginatedArray(fetchImpl, options.token, `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}/files`, "GitHub pull request files response must be an array.", timeoutMs, maxResponseBytes, limit, allowPartial);
+      const response = await requestPaginatedArray(request, `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}/files`, "GitHub pull request files response must be an array.", limit, allowPartial);
       return response.map(parsePullRequestFile);
     },
     async listPullRequestReviewComments(input, limit) {
       if (limit === 0)
         return [];
-      const response = await requestPaginatedArray(fetchImpl, options.token, `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}/comments`, "GitHub pull request review comments response must be an array.", timeoutMs, maxResponseBytes, limit ?? MAX_LIST_PAGES * DEFAULT_PAGE_SIZE, limit !== void 0);
+      const response = await requestPaginatedArray(request, `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}/comments`, "GitHub pull request review comments response must be an array.", limit ?? MAX_LIST_PAGES * DEFAULT_PAGE_SIZE, limit !== void 0);
       return response.map(parseReviewComment);
     },
     async listPullRequestReviews(input, limit) {
       if (limit === 0)
         return [];
-      const response = await requestPaginatedArray(fetchImpl, options.token, `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}/reviews`, "GitHub reviews response must be an array.", timeoutMs, maxResponseBytes, limit, true);
+      const response = await requestPaginatedArray(request, `${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}/reviews`, "GitHub reviews response must be an array.", limit, true);
       return response.map(parseReview);
     },
     async getIssue(input) {
-      const response = await requestJson(fetchImpl, input.publicOnly === true ? void 0 : options.token, `${apiUrl}/repos/${input.repository}/issues/${input.issueNumber}`, timeoutMs, maxResponseBytes);
+      const response = await request(`${apiUrl}/repos/${input.repository}/issues/${input.issueNumber}`, input.publicOnly);
       return parseIssue(response);
     }
   };
 }
-async function requestPaginatedArray(fetchImpl, token, baseUrl, invalidResponseMessage, timeoutMs, maxResponseBytes, maxItems = MAX_LIST_PAGES * DEFAULT_PAGE_SIZE, partial = false) {
+async function requestPaginatedArray(request, baseUrl, invalidResponseMessage, maxItems = MAX_LIST_PAGES * DEFAULT_PAGE_SIZE, partial = false) {
   positiveIntegerOption(maxItems, "listLimit");
   const entries = [];
   for (let page = 1; page <= MAX_LIST_PAGES; page += 1) {
     const pageSize = partial ? Math.min(DEFAULT_PAGE_SIZE, maxItems) : DEFAULT_PAGE_SIZE;
-    const response = await requestJson(fetchImpl, token, `${baseUrl}?per_page=${pageSize}&page=${page}`, timeoutMs, maxResponseBytes);
+    const response = await request(`${baseUrl}?per_page=${pageSize}&page=${page}`);
     if (!Array.isArray(response)) {
       throw new GitHubApiClientError("unexpected_response", invalidResponseMessage);
     }
@@ -1224,6 +1236,8 @@ function redactText(input) {
   };
 }
 function redactPrivateKeyBlocks(input, occurrences) {
+  if (!input.includes("-----BEGIN "))
+    return input;
   const begin = new RegExp(`-----BEGIN ${PRIVATE_KEY_LABEL_SOURCE}-----`, "g");
   const end = new RegExp(`-----END ${PRIVATE_KEY_LABEL_SOURCE}-----`, "g");
   const parts = [];
@@ -1248,6 +1262,8 @@ function redactPrivateKeyBlocks(input, occurrences) {
   return parts.join("");
 }
 function redactUrlCredentials(input, occurrences) {
+  if (!input.includes("@") || !input.includes("://"))
+    return input;
   const tokens = /[A-Z0-9+.-]+/gi;
   const authority = /[^/\s?#"`<>\\]+/y;
   const parts = [];
@@ -1280,6 +1296,8 @@ function redactUrlCredentials(input, occurrences) {
   return parts.join("");
 }
 function redactEmailAddresses(input, occurrences) {
+  if (!input.includes("@"))
+    return input;
   const localParts = /[A-Z0-9._%+-]+/gi;
   const email = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/iy;
   const parts = [];
@@ -2201,8 +2219,22 @@ function isPublicApprovalStatus(status) {
   return status === "approved" || status === "auto_approved";
 }
 
-// packages/core/dist/draft-approval.js
+// packages/core/dist/canonical-json.js
 import { createHash as createHash3 } from "node:crypto";
+function canonicalJsonSha256(value) {
+  return createHash3("sha256").update(JSON.stringify(sortJsonValue(value))).digest("hex");
+}
+function sortJsonValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(sortJsonValue);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).map(([key, item]) => [key, sortJsonValue(item)]));
+  }
+  return value;
+}
+
+// packages/core/dist/draft-approval.js
 function checkExternalDraftApproval(assessment) {
   if (assessment.maintainerApprovalStatus === "auto_approved") {
     return "auto_approval_unconfigured";
@@ -2222,16 +2254,7 @@ function draftContentSha256(assessment) {
   const content = { ...assessment };
   delete content.maintainerApprovalStatus;
   delete content.approvalSnapshot;
-  return createHash3("sha256").update(JSON.stringify(sortJsonValue(content))).digest("hex");
-}
-function sortJsonValue(value) {
-  if (Array.isArray(value)) {
-    return value.map(sortJsonValue);
-  }
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).map(([key, item]) => [key, sortJsonValue(item)]));
-  }
-  return value;
+  return canonicalJsonSha256(content);
 }
 
 // packages/core/dist/repository-safety.js
@@ -2399,15 +2422,9 @@ function collectMergedPullRequestEvidence(fixture) {
   const pullRequest = fixture.pullRequest;
   const pullRequestNumber = normalizePositiveInteger(pullRequest.number, "pullRequest.number");
   const title = normalizeRequiredString(pullRequest.title, "pullRequest.title");
-  const mergedAt = normalizeOptionalDateTime(pullRequest.mergedAt, "pullRequest.mergedAt");
+  const source = mergedPullRequestSource(repository, pullRequestNumber, pullRequest.mergedAt);
   const pullRequestUrl = normalizeOptionalHttpsUrl(pullRequest.htmlUrl, "pullRequest.htmlUrl");
   const contributor = collectGitHubContributor(pullRequest.user);
-  const source = {
-    repository,
-    event: "merged_pull_request",
-    pullRequestNumber
-  };
-  assignOptional3(source, "mergedAt", mergedAt);
   const items = [
     buildPullRequestItem(pullRequestNumber, title, pullRequest.body, pullRequestUrl),
     ...buildLabelItems(pullRequest.labels ?? []),
@@ -2421,6 +2438,11 @@ function collectMergedPullRequestEvidence(fixture) {
       items: dedupeEvidenceItems(items)
     }
   };
+}
+function mergedPullRequestSource(repository, pullRequestNumber, mergedAt) {
+  const source = { repository, event: "merged_pull_request", pullRequestNumber };
+  assignOptional3(source, "mergedAt", normalizeOptionalDateTime(mergedAt, "pullRequest.mergedAt"));
+  return source;
 }
 function collectGitHubContributor(user) {
   const id = normalizeRequiredString(String(user.id), "pullRequest.user.id");
@@ -2746,35 +2768,45 @@ async function discoverContributorCandidates(input) {
     }
   }
   let candidateIssueLookupsUnavailable = 0;
-  for (const reference of input.linkedIssues.slice(0, ISSUE_LIMIT)) {
-    if (input.client.getIssue === void 0) {
-      candidateIssueLookupsUnavailable += 1;
-      continue;
-    }
+  const issueReferences = input.linkedIssues.slice(0, ISSUE_LIMIT);
+  const maxConcurrentIssueLookups = 3;
+  const readIssue = async (reference) => {
     const separator = reference.id.lastIndexOf("#");
     const repository = separator === 0 ? input.lookup.repository : reference.id.slice(0, separator);
     const issueNumber = Number(reference.id.slice(separator + 1));
-    try {
-      const issue = await input.client.getIssue({ repository, issueNumber, publicOnly: true });
-      if (issue.isPullRequest)
-        continue;
-      if (issue.number !== issueNumber) {
-        candidateIssueLookupsUnavailable += 1;
-        continue;
-      }
-      const item = {
-        kind: "issue",
-        id: reference.id,
-        url: `https://github.com/${repository}/issues/${issueNumber}`,
-        title: `Linked issue ${issueNumber}`,
-        ...prepareEvidenceExcerpt(`${issue.title}
+    const issue = await input.client.getIssue?.({ repository, issueNumber, publicOnly: true });
+    return { reference, repository, issueNumber, issue };
+  };
+  for (let index = 0; index < issueReferences.length; index += maxConcurrentIssueLookups) {
+    const batch = issueReferences.slice(index, index + maxConcurrentIssueLookups);
+    const results = await Promise.allSettled(batch.map(readIssue));
+    for (const result of results) {
+      try {
+        if (result.status === "rejected" || result.value.issue === void 0) {
+          candidateIssueLookupsUnavailable += 1;
+          continue;
+        }
+        const { reference, repository, issueNumber, issue } = result.value;
+        if (issue.isPullRequest)
+          continue;
+        if (issue.number !== issueNumber) {
+          candidateIssueLookupsUnavailable += 1;
+          continue;
+        }
+        const item = {
+          kind: "issue",
+          id: reference.id,
+          url: `https://github.com/${repository}/issues/${issueNumber}`,
+          title: `Linked issue ${issueNumber}`,
+          ...prepareEvidenceExcerpt(`${issue.title}
 ${issue.body ?? ""}`)
-      };
-      const { excerpt: _excerpt, excerptRedactionReport: _report, ...ref } = item;
-      add(issue.user, "issue_reporter", ref);
-      evidenceItems.push(item);
-    } catch {
-      candidateIssueLookupsUnavailable += 1;
+        };
+        const { excerpt: _excerpt, excerptRedactionReport: _report, ...ref } = item;
+        add(issue.user, "issue_reporter", ref);
+        evidenceItems.push(item);
+      } catch {
+        candidateIssueLookupsUnavailable += 1;
+      }
     }
   }
   return {
@@ -2802,18 +2834,7 @@ var LiveGitHubCollectionError = class extends Error {
   }
 };
 async function collectLiveMergedPullRequestEvidence(input) {
-  validateLiveInput(input);
-  const lookup = {
-    repository: input.repository,
-    pullRequestNumber: input.pullRequestNumber
-  };
-  const pullRequest = await input.client.getPullRequest(lookup);
-  if (pullRequest.number !== input.pullRequestNumber) {
-    throw new LiveGitHubCollectionError("pull_request_number_mismatch", "Live GitHub collector received a pull request for a different number.");
-  }
-  if (normalizeOptionalString2(pullRequest.mergedAt) === void 0) {
-    throw new LiveGitHubCollectionError("pull_request_not_merged", "Live GitHub collector requires a merged pull request.");
-  }
+  const { lookup, pullRequest } = await getMergedPullRequest(input);
   const reviewCommentLimit = input.reviewCommentLimit ?? DEFAULT_REVIEW_COMMENT_LIMIT;
   const [files, reviewComments] = await Promise.all([
     input.client.listPullRequestFiles(lookup, DEFAULT_CHANGED_FILE_LIMIT + (input.allowPartialFiles === true ? 1 : 0), input.allowPartialFiles),
@@ -2860,6 +2881,18 @@ async function collectLiveMergedPullRequestEvidence(input) {
     }
   };
 }
+async function getMergedPullRequest(input) {
+  validateLiveInput(input);
+  const lookup = { repository: input.repository, pullRequestNumber: input.pullRequestNumber };
+  const pullRequest = await input.client.getPullRequest(lookup);
+  if (pullRequest.number !== lookup.pullRequestNumber) {
+    throw new LiveGitHubCollectionError("pull_request_number_mismatch", "Live GitHub collector received a pull request for a different number.");
+  }
+  if (normalizeOptionalString2(pullRequest.mergedAt) === void 0) {
+    throw new LiveGitHubCollectionError("pull_request_not_merged", "Live GitHub collector requires a merged pull request.");
+  }
+  return { lookup, pullRequest };
+}
 function toMergedPullRequestFixture(repository, pullRequest, files) {
   const fixture = {
     repository: {
@@ -2870,18 +2903,22 @@ function toMergedPullRequestFixture(repository, pullRequest, files) {
       title: pullRequest.title,
       htmlUrl: pullRequest.htmlUrl,
       mergedAt: normalizeRequiredString2(pullRequest.mergedAt, "pullRequest.mergedAt"),
-      user: {
-        id: pullRequest.user.id,
-        login: pullRequest.user.login
-      },
+      user: toActorFixture(pullRequest.user),
       labels: (pullRequest.labels ?? []).map((label) => ({ name: label.name })),
       changedFiles: files.map(toChangedFileFixture)
     }
   };
   assignOptional4(fixture.pullRequest, "body", pullRequest.body ?? void 0);
-  assignOptional4(fixture.pullRequest.user, "htmlUrl", normalizeOptionalString2(pullRequest.user.htmlUrl));
-  assignOptional4(fixture.pullRequest.user, "kind", pullRequest.user.kind);
   assignOptional4(fixture.pullRequest, "mergeCommitSha", normalizeOptionalString2(pullRequest.mergeCommitSha));
+  return fixture;
+}
+function toActorFixture(actor) {
+  const fixture = {
+    id: actor.id,
+    login: actor.login
+  };
+  assignOptional4(fixture, "htmlUrl", normalizeOptionalString2(actor.htmlUrl));
+  assignOptional4(fixture, "kind", actor.kind);
   return fixture;
 }
 function toChangedFileFixture(file) {
@@ -4145,12 +4182,15 @@ function normalizePublicContributionRecord(value, enforceRepositorySafety) {
   }
   const record = sanitizePublicContributionRecord(result.value.assessment);
   if (enforceRepositorySafety) {
-    const issues = findUnsafeRepositoryAssessmentFields(record);
-    if (issues.length > 0) {
-      throw new RendererValidationError("Assessment contains unsafe repository-visible text.", issues);
-    }
+    assertRepositorySafePublicRecord(record);
   }
   return record;
+}
+function assertRepositorySafePublicRecord(record) {
+  const issues = findUnsafeRepositoryAssessmentFields(record);
+  if (issues.length > 0) {
+    throw new RendererValidationError("Assessment contains unsafe repository-visible text.", issues);
+  }
 }
 function normalizeLegacyMergedAt(value) {
   if (!isRecord6(value) || !isRecord6(value.source)) {
@@ -4179,43 +4219,82 @@ function normalizeLegacyMergedAt(value) {
 function toPublicContributionRecords(values) {
   return values.map(toPublicContributionRecord);
 }
-function appendPublicContributionRecord(existingValues, nextValue) {
-  const existingRecords = toPublicContributionRecords(existingValues);
-  assertUniqueContributionRecords(existingRecords);
-  const nextRecord = toPublicContributionRecord(nextValue);
-  if (existingRecords.some((record) => hasSameContributionIdentity(record, nextRecord))) {
-    throw new RendererValidationError("Contribution already exists in the selected ledger.", [
-      {
-        path: "$.source",
-        code: "duplicate_source",
-        message: "A contribution from this contributor and merged pull request is already recorded."
-      }
-    ]);
-  }
-  return [...existingRecords, nextRecord];
-}
-function assertUniqueContributionRecords(records) {
+function indexContributionRecords(records) {
   const seen = /* @__PURE__ */ new Map();
   records.forEach((record, index) => {
     const key = contributionIdentityKey(record);
     const firstIndex = seen.get(key);
     if (firstIndex !== void 0) {
-      throw new RendererValidationError("Ledger contains duplicate contribution records.", [
-        {
-          path: `$[${index}].source`,
-          code: "duplicate_source",
-          message: "Ledger records must be unique for contributor platform, contributor id, repository, event, and pull request number."
-        },
-        {
-          path: `$[${firstIndex}].source`,
-          code: "duplicate_source_original",
-          message: "This earlier ledger record has the same contribution identity."
-        }
-      ]);
+      throw duplicateRecords(index, firstIndex);
     }
     seen.set(key, index);
   });
+  return seen;
 }
+function duplicateRecords(index, firstIndex) {
+  return new RendererValidationError("Ledger contains duplicate contribution records.", [
+    {
+      path: `$[${index}].source`,
+      code: "duplicate_source",
+      message: "Ledger records must be unique for contributor platform, contributor id, repository, event, and pull request number."
+    },
+    {
+      path: `$[${firstIndex}].source`,
+      code: "duplicate_source_original",
+      message: "This earlier ledger record has the same contribution identity."
+    }
+  ]);
+}
+var IndexedContributionLedger = class _IndexedContributionLedger {
+  records;
+  identities;
+  repositorySafe;
+  constructor(records, identities, repositorySafe) {
+    this.records = records;
+    this.identities = identities;
+    this.repositorySafe = repositorySafe;
+  }
+  static parse(input) {
+    const records = parseContributionsJsonl(input);
+    return new _IndexedContributionLedger(records, indexContributionRecords(records), false);
+  }
+  static fromValues(values) {
+    const records = toPublicContributionRecords(values);
+    return new _IndexedContributionLedger(records, indexContributionRecords(records), true);
+  }
+  has(value) {
+    return this.identities.has(contributionIdentityKey(value));
+  }
+  append(values, duplicateDiagnostics = "append") {
+    if (!this.repositorySafe)
+      this.records.forEach(assertRepositorySafePublicRecord);
+    if (values.length === 0)
+      return this.records;
+    const added = /* @__PURE__ */ new Map();
+    return [
+      ...this.records,
+      ...values.map((value, index) => {
+        const record = toPublicContributionRecord(value);
+        const key = contributionIdentityKey(record);
+        const recordIndex = this.records.length + index;
+        const originalIndex = this.identities.get(key) ?? added.get(key);
+        if (originalIndex !== void 0) {
+          if (duplicateDiagnostics === "indexed")
+            throw duplicateRecords(recordIndex, originalIndex);
+          throw new RendererValidationError("Contribution already exists in the selected ledger.", [
+            {
+              path: "$.source",
+              code: "duplicate_source",
+              message: "A contribution from this contributor and merged pull request is already recorded."
+            }
+          ]);
+        }
+        added.set(key, recordIndex);
+        return record;
+      })
+    ];
+  }
+};
 function renderPublicContributionRecordsJsonl(records) {
   if (records.length === 0) {
     return "";
@@ -4290,9 +4369,6 @@ function parseContributionsJsonl(input) {
 }
 function stableStringify(value) {
   return JSON.stringify(sortJsonValue2(value));
-}
-function hasSameContributionIdentity(left, right) {
-  return contributionIdentityKey(left) === contributionIdentityKey(right);
 }
 function contributionIdentityKey(record) {
   return [
@@ -4665,12 +4741,20 @@ var RENDERED_OUTPUT_PATHS = {
   contributorsMarkdown: CONTRIBUTORS_MARKDOWN_PATH,
   staticDataJson: STATIC_DATA_JSON_PATH
 };
-function renderRecognitionOutputs(values, markdownOptions = {}) {
-  const records = toPublicContributionRecords(values);
+function planRecognitionOutputs(ledger, additions, markdownOptions = {}, duplicateDiagnostics = "append") {
+  const records = ledger.append(additions, duplicateDiagnostics);
+  return { outputs: renderPreparedOutputs(records, markdownOptions), recordCount: records.length };
+}
+function renderPreparedOutputs(records, markdownOptions) {
+  return {
+    contributionsJsonl: renderPublicContributionRecordsJsonl(records),
+    ...renderPreparedDerivedOutputs(records, markdownOptions)
+  };
+}
+function renderPreparedDerivedOutputs(records, markdownOptions) {
   const displayedRecords = filterDisplayedRecords(records, markdownOptions);
   const profiles = deriveContributorProfilesFromPublicRecords(displayedRecords);
   return {
-    contributionsJsonl: renderPublicContributionRecordsJsonl(records),
     contributorsJson: renderContributorsJsonFromProfiles(profiles),
     contributorsMarkdown: renderContributorProfilesMarkdown(profiles, markdownOptions),
     staticDataJson: renderStaticContributionsJsonFromPublicRecords(displayedRecords, profiles)
@@ -4845,8 +4929,8 @@ var ProposalOutputStagingError = class extends Error {
 async function stageProposalRecognitionOutputs(input) {
   const assessments = toPublishableAssessments(input.assessments);
   const source = requireSingleSource(assessments);
-  const records = assessments.reduce((currentRecords, assessment) => appendPublicContributionRecord(currentRecords, assessment), input.existingRecords ?? []);
-  const outputs = renderRecognitionOutputs(records, {
+  const ledger = input.existingRecords instanceof IndexedContributionLedger ? input.existingRecords : IndexedContributionLedger.fromValues(input.existingRecords ?? []);
+  const { outputs } = planRecognitionOutputs(ledger, assessments, {
     ...input.markdownSummary === void 0 ? {} : { summary: input.markdownSummary },
     ...input.includeAutomationContributors === void 0 ? {} : { includeAutomationContributors: input.includeAutomationContributors }
   });
@@ -6031,7 +6115,7 @@ function parseAssessmentDraft(content, input, structuredOutput) {
   } catch {
     throw new OpenAiCompatibleProviderError("invalid_json", "OpenAI-compatible provider returned message content that was not JSON.");
   }
-  if (!isRecord7(draft)) {
+  if (!isRecord8(draft)) {
     throw new OpenAiCompatibleProviderError("invalid_json", "OpenAI-compatible provider draft must be a JSON object.");
   }
   const claimEvidenceRefIndexes = draft.claimEvidenceRefIndexes;
@@ -6043,7 +6127,7 @@ function parseAssessmentDraft(content, input, structuredOutput) {
     impactLevel: draft.impactLevel,
     evidenceSummary: draft.evidenceSummary,
     evidenceRefs: input.preparedEvidence.evidenceRefs,
-    claimEvidenceLinks: structuredOutput && isRecord7(claimEvidenceRefIndexes) ? CLAIM_EVIDENCE_FIELDS.map((field) => ({
+    claimEvidenceLinks: structuredOutput && isRecord8(claimEvidenceRefIndexes) ? CLAIM_EVIDENCE_FIELDS.map((field) => ({
       field,
       text: draft[field],
       evidenceRefIndexes: claimEvidenceRefIndexes[field]
@@ -6066,11 +6150,11 @@ function normalizeJsonObjectContent(content) {
   return fencedJsonMatch?.groups?.json?.trim() ?? trimmed;
 }
 function extractMessageContent(value) {
-  if (!isRecord7(value) || !Array.isArray(value.choices)) {
+  if (!isRecord8(value) || !Array.isArray(value.choices)) {
     throw new OpenAiCompatibleProviderError("invalid_response", "OpenAI-compatible provider response must include choices.");
   }
   const first = value.choices[0];
-  if (!isRecord7(first) || !isRecord7(first.message)) {
+  if (!isRecord8(first) || !isRecord8(first.message)) {
     throw new OpenAiCompatibleProviderError("invalid_response", "OpenAI-compatible provider response must include a message.");
   }
   const content = first.message.content;
@@ -6078,7 +6162,7 @@ function extractMessageContent(value) {
     return content;
   }
   if (Array.isArray(content)) {
-    const text = content.map((part) => isRecord7(part) && typeof part.text === "string" ? part.text : "").join("").trim();
+    const text = content.map((part) => isRecord8(part) && typeof part.text === "string" ? part.text : "").join("").trim();
     if (text.length > 0) {
       return text;
     }
@@ -6177,7 +6261,7 @@ function optionalEnumOption(value, allowed, name) {
   }
   return value;
 }
-function isRecord7(value) {
+function isRecord8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -6509,28 +6593,7 @@ async function runActionProposeInStaging(input) {
     ...input.markdownSummary === void 0 ? {} : { markdownSummary: input.markdownSummary },
     ...input.includeAutomationContributors === void 0 ? {} : { includeAutomationContributors: input.includeAutomationContributors }
   });
-  const branch = await writeProposalBranch({
-    repositoryDir: input.repositoryDir,
-    stagedOutputDir: input.stagingDir,
-    manifest: staging.manifest,
-    baseBranch: input.baseBranch,
-    expectedBaseCommitSha: baseCommitSha,
-    ...input.remoteName === void 0 ? {} : { remoteName: input.remoteName }
-  });
-  const publishInput = {
-    repositoryDir: input.repositoryDir,
-    branch
-  };
-  assignOptional6(publishInput, "remoteName", input.remoteName);
-  const publishedBranch = await publishProposalBranch(publishInput);
-  const pullRequestInput = {
-    client: input.pullRequestClient,
-    manifest: staging.manifest,
-    branch
-  };
-  assignOptional6(pullRequestInput, "targetRepository", input.targetRepository);
-  const pullRequest = await createOrUpdateProposalPullRequest(pullRequestInput);
-  const sourceComment = await maybeUpsertProposalSourceComment(input, staging.manifest, pullRequest.pullRequest, "recognition");
+  const publication = await publishStagedProposal(input, staging.manifest, baseCommitSha, "recognition");
   return {
     ok: true,
     mode: "propose",
@@ -6543,15 +6606,7 @@ async function runActionProposeInStaging(input) {
     redactionChanged: prepared.redactionChanged,
     redactionMatchCount: prepared.redactionMatchCount,
     stagedFileCount: staging.manifest.files.length,
-    proposalBranch: branch.branchName,
-    proposalCommitSha: publishedBranch.commitSha,
-    proposalPullRequestNumber: pullRequest.pullRequest.number,
-    proposalPullRequestUrl: pullRequest.pullRequest.url,
-    proposalPullRequestAction: pullRequest.action,
-    ...sourceComment === void 0 ? {} : {
-      sourceCommentAction: sourceComment.action,
-      sourceCommentUrl: sourceComment.comment.url
-    }
+    ...publication
   };
 }
 async function runActionCommitInStaging(input) {
@@ -6612,29 +6667,7 @@ async function runActionStageDraftInStaging(input) {
     assessments: [prepared.assessment],
     redactionMatchCount: prepared.redactionMatchCount
   });
-  const branch = await writeProposalBranch({
-    repositoryDir: input.repositoryDir,
-    stagedOutputDir: input.stagingDir,
-    manifest: staging.manifest,
-    baseBranch: input.baseBranch,
-    expectedBaseCommitSha: baseCommitSha,
-    ...input.remoteName === void 0 ? {} : { remoteName: input.remoteName }
-  });
-  const publishInput = {
-    repositoryDir: input.repositoryDir,
-    branch
-  };
-  assignOptional6(publishInput, "remoteName", input.remoteName);
-  const publishedBranch = await publishProposalBranch(publishInput);
-  const pullRequestInput = {
-    client: input.pullRequestClient,
-    manifest: staging.manifest,
-    branch,
-    maintainerApprovalNote: "This pull request stages an unapproved Clarissimi draft. Review and edit the draft, then approve and import it before public recognition."
-  };
-  assignOptional6(pullRequestInput, "targetRepository", input.targetRepository);
-  const pullRequest = await createOrUpdateProposalPullRequest(pullRequestInput);
-  const sourceComment = await maybeUpsertProposalSourceComment(input, staging.manifest, pullRequest.pullRequest, "draft-review");
+  const publication = await publishStagedProposal(input, staging.manifest, baseCommitSha, "draft-review", "This pull request stages an unapproved Clarissimi draft. Review and edit the draft, then approve and import it before public recognition.");
   return {
     ok: true,
     mode: "stage-draft",
@@ -6647,15 +6680,7 @@ async function runActionStageDraftInStaging(input) {
     redactionChanged: prepared.redactionChanged,
     redactionMatchCount: prepared.redactionMatchCount,
     stagedFileCount: staging.manifest.files.length,
-    proposalBranch: branch.branchName,
-    proposalCommitSha: publishedBranch.commitSha,
-    proposalPullRequestNumber: pullRequest.pullRequest.number,
-    proposalPullRequestUrl: pullRequest.pullRequest.url,
-    proposalPullRequestAction: pullRequest.action,
-    ...sourceComment === void 0 ? {} : {
-      sourceCommentAction: sourceComment.action,
-      sourceCommentUrl: sourceComment.comment.url
-    }
+    ...publication
   };
 }
 async function runActionPromoteDraftInStaging(input) {
@@ -6670,29 +6695,7 @@ async function runActionPromoteDraftInStaging(input) {
     ...input.markdownSummary === void 0 ? {} : { markdownSummary: input.markdownSummary },
     ...input.includeAutomationContributors === void 0 ? {} : { includeAutomationContributors: input.includeAutomationContributors }
   });
-  const branch = await writeProposalBranch({
-    repositoryDir: input.repositoryDir,
-    stagedOutputDir: input.stagingDir,
-    manifest: staging.manifest,
-    baseBranch: input.baseBranch,
-    expectedBaseCommitSha: baseCommitSha,
-    ...input.remoteName === void 0 ? {} : { remoteName: input.remoteName }
-  });
-  const publishInput = {
-    repositoryDir: input.repositoryDir,
-    branch
-  };
-  assignOptional6(publishInput, "remoteName", input.remoteName);
-  const publishedBranch = await publishProposalBranch(publishInput);
-  const pullRequestInput = {
-    client: input.pullRequestClient,
-    manifest: staging.manifest,
-    branch,
-    maintainerApprovalNote: "This recognition proposal was rendered from an explicitly approved Clarissimi draft. Maintainers still own the final merge decision."
-  };
-  assignOptional6(pullRequestInput, "targetRepository", input.targetRepository);
-  const pullRequest = await createOrUpdateProposalPullRequest(pullRequestInput);
-  const sourceComment = await maybeUpsertProposalSourceComment(input, staging.manifest, pullRequest.pullRequest, "recognition");
+  const publication = await publishStagedProposal(input, staging.manifest, baseCommitSha, "recognition", "This recognition proposal was rendered from an explicitly approved Clarissimi draft. Maintainers still own the final merge decision.");
   return {
     ok: true,
     mode: "promote-draft",
@@ -6705,6 +6708,34 @@ async function runActionPromoteDraftInStaging(input) {
     redactionChanged: false,
     redactionMatchCount: 0,
     stagedFileCount: staging.manifest.files.length,
+    ...publication
+  };
+}
+async function publishStagedProposal(input, manifest, baseCommitSha, proposalKind, maintainerApprovalNote) {
+  const branch = await writeProposalBranch({
+    repositoryDir: input.repositoryDir,
+    stagedOutputDir: input.stagingDir,
+    manifest,
+    baseBranch: input.baseBranch,
+    expectedBaseCommitSha: baseCommitSha,
+    ...input.remoteName === void 0 ? {} : { remoteName: input.remoteName }
+  });
+  const publishInput = {
+    repositoryDir: input.repositoryDir,
+    branch
+  };
+  assignOptional6(publishInput, "remoteName", input.remoteName);
+  const publishedBranch = await publishProposalBranch(publishInput);
+  const pullRequestInput = {
+    client: input.pullRequestClient,
+    manifest,
+    branch
+  };
+  assignOptional6(pullRequestInput, "maintainerApprovalNote", maintainerApprovalNote);
+  assignOptional6(pullRequestInput, "targetRepository", input.targetRepository);
+  const pullRequest = await createOrUpdateProposalPullRequest(pullRequestInput);
+  const sourceComment = await maybeUpsertProposalSourceComment(input, manifest, pullRequest.pullRequest, proposalKind);
+  return {
     proposalBranch: branch.branchName,
     proposalCommitSha: publishedBranch.commitSha,
     proposalPullRequestNumber: pullRequest.pullRequest.number,
@@ -6737,10 +6768,10 @@ function validateSourceCommentInput(input) {
 async function readExistingRecognitionRecords(repositoryDir) {
   const ledgerPath = join7(repositoryDir, CONTRIBUTIONS_JSONL_PATH);
   try {
-    return parseContributionsJsonl(await readFile3(ledgerPath, "utf8"));
+    return IndexedContributionLedger.parse(await readFile3(ledgerPath, "utf8"));
   } catch (error) {
     if (isNodeError3(error) && error.code === "ENOENT") {
-      return [];
+      return IndexedContributionLedger.fromValues([]);
     }
     throw error;
   }
@@ -7071,7 +7102,7 @@ function selectInputSource(input) {
   throw new ActionUsageError("The action skeleton requires GITHUB_EVENT_PATH or INPUT_GITHUB_FIXTURE.");
 }
 function parseFixtureApprovalStatus(value) {
-  if (!isRecord8(value) || value.maintainerApprovalStatus === void 0) {
+  if (!isRecord9(value) || value.maintainerApprovalStatus === void 0) {
     return void 0;
   }
   if (typeof value.maintainerApprovalStatus !== "string" || !isApprovalStatus(value.maintainerApprovalStatus)) {
@@ -7088,7 +7119,7 @@ function applyFixtureApproval(draft, status) {
     maintainerApprovalStatus: status
   };
 }
-function isRecord8(value) {
+function isRecord9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function assignOptional6(target, key, value) {

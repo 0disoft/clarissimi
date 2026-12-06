@@ -450,20 +450,26 @@ test("restores owned paths when proposal commit fails", async () => {
   });
 });
 
-for (const existingLedger of [false, true]) {
-  test(`restores the original checkout after a later staged verification failure (${existingLedger ? "tracked ledger" : "new ledger"})`, async () => {
+for (const [existingLedger, autocrlf] of [
+  [false, false],
+  [true, false],
+  [true, true],
+]) {
+  test(`restores the original checkout after a later staged verification failure (${existingLedger ? "tracked ledger" : "new ledger"}, autocrlf=${autocrlf})`, async () => {
     await withTempDir(async (dir) => {
       const repositoryDir = join(dir, "repo");
       const stagedOutputDir = join(dir, "staged");
       await initRepository(repositoryDir);
-      const ledgerPath = join(repositoryDir, ".clarissimi", "contributions.jsonl");
+      await git(repositoryDir, ["config", "--local", "core.autocrlf", String(autocrlf)]);
+      const ledgerName = ".clarissimi/contributions.jsonl";
+      const ledgerPath = join(repositoryDir, ledgerName);
       const notesPath = join(repositoryDir, ".clarissimi", "notes.txt");
       await mkdir(join(repositoryDir, ".clarissimi"));
       await writeFile(notesPath, "keep unrelated local notes\n");
       await writeFile(join(repositoryDir, ".git", "info", "exclude"), ".clarissimi/notes.txt\n");
       if (existingLedger) {
         await writeFile(ledgerPath, "\n");
-        await git(repositoryDir, ["add", ".clarissimi/contributions.jsonl"]);
+        await git(repositoryDir, ["add", ledgerName]);
         await git(repositoryDir, ["commit", "-m", "Add empty recognition ledger"]);
       }
       const staging = await stageProposalRecognitionOutputs({
@@ -496,7 +502,11 @@ for (const existingLedger of [false, true]) {
       );
       assert.equal(await readFile(notesPath, "utf8"), "keep unrelated local notes\n");
       if (existingLedger) {
-        assert.equal(await readFile(ledgerPath, "utf8"), "\n");
+        assert.equal(await readFile(ledgerPath, "utf8"), autocrlf ? "\r\n" : "\n");
+        assert.equal(
+          await git(repositoryDir, ["rev-parse", `:${ledgerName}`]),
+          await git(repositoryDir, ["rev-parse", `${mainSha}:${ledgerName}`]),
+        );
       } else {
         await assert.rejects(readFile(ledgerPath), { code: "ENOENT" });
       }
@@ -504,12 +514,17 @@ for (const existingLedger of [false, true]) {
   });
 }
 
-for (const startingRef of ["main", "proposal"]) {
-  test(`preserves an existing proposal commit when rewriting fails from ${startingRef}`, async () => {
+for (const [startingRef, autocrlf] of [
+  ["main", false],
+  ["proposal", false],
+  ["proposal", true],
+]) {
+  test(`preserves an existing proposal commit when rewriting fails from ${startingRef} (autocrlf=${autocrlf})`, async () => {
     await withTempDir(async (dir) => {
       const repositoryDir = join(dir, "repo");
       const stagedOutputDir = join(dir, "staged");
       await initRepository(repositoryDir);
+      await git(repositoryDir, ["config", "--local", "core.autocrlf", String(autocrlf)]);
       const staging = await stageProposalRecognitionOutputs({
         outputDir: stagedOutputDir,
         assessments: [assessment()],
@@ -548,9 +563,14 @@ for (const startingRef of ["main", "proposal"]) {
         "",
       );
       if (startingRef === "proposal") {
+        const stagedMarkdown = await readFile(join(stagedOutputDir, "CONTRIBUTORS.md"), "utf8");
         assert.equal(
           await readFile(join(repositoryDir, "CONTRIBUTORS.md"), "utf8"),
-          await readFile(join(stagedOutputDir, "CONTRIBUTORS.md"), "utf8"),
+          autocrlf ? stagedMarkdown.replaceAll("\n", "\r\n") : stagedMarkdown,
+        );
+        assert.equal(
+          await git(repositoryDir, ["rev-parse", ":CONTRIBUTORS.md"]),
+          await git(repositoryDir, ["rev-parse", `${originalSha}:CONTRIBUTORS.md`]),
         );
       }
     });

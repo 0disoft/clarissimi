@@ -117,6 +117,14 @@ engine.
   hash-bound batch with one ledger rendering pass
 - `0064-discover-contributor-candidates.md`: surface reviewers and linked-issue reporters for
   maintainer review without assigning credit or changing the public assessment schema
+- `0065-add-local-export-and-workspace-status.md`: prepare local All Contributors proposals and
+  report the integrity and review status of selected local repositories
+- `0066-check-derived-outputs-and-installed-cli-workflows.md`: compare derived files without
+  unnecessary ledger serialization and validate installed CLI workflows and v1 compatibility
+- `0067-list-candidates-and-review-export-decisions.md`: discover candidates without file or
+  model reads and review explicit, record-bound All Contributors export decisions
+- `0068-plan-release-recognition-and-render-thanks.md`: plan release recognition across selected
+  repositories and render approved recognition as local release notes
 
 ## Review Blockers
 

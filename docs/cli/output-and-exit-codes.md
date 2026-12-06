@@ -47,6 +47,43 @@ failure contract above; it never wraps a successful completion script in JSON.
 
 `clarissimi render-page --json` reports `ledgerPath`, `outputDirectory`, `pagePath`, and the single
 `index.html` file name. It does not include the generated HTML in command output.
+`clarissimi render-review --json` reports `reviewPath`, `htmlPath`, and the number of `drafts`
+represented in the saved review snapshot. Candidate staging with `recognize --candidate --json`
+returns `repository`, `pullRequestNumber`, `collectionCoverage`, `stagedDraftPaths`,
+`stagedCandidates` (account identity, roles, and draft path), and `publicOutputsRendered: false`.
+Live invocations without candidate selection retain the author assessment output.
+`recognize-candidates --json` lists `results` containing `source`, `coverage`, and `candidates`.
+Each candidate includes its stable GitHub account identity, roles, evidence references, and
+`selectionToken`. With `--select`, it returns `source`, `coverage`, and `stagedDraftPaths`.
+If any token fails the recheck, the command returns `code: selection_changed` and exit `6` with an
+empty `stagedDraftPaths`. Evidence excerpts stay out of the report.
+`clarissimi export-all-contributors --json` reports the proposal, config and ledger paths,
+repository scope, `added`, `updated`, total `contributors`, `mappedTypes`, and `unmapped` entries.
+It emits the proposal contents only in the separate file.
+`--review` and `--decisions` add `review` with `schemaVersion: clarissimi.all-contributors-review/v1`,
+`records` with canonical hashes and mapped types, `changes`, and `conflicts`. A review with no saved
+file has `proposalPath: null`. Exit `2` indicates a malformed or incorrectly scoped decisions file.
+Exit `6` indicates a stale or conflicting decision, and no proposal is written.
+`release-plan --json` reports `schemaVersion: clarissimi.release-plan/v1` with local ledger and
+inbox findings plus `pullRequests` per checkout. PRs report `complete`, `partial`, or `unavailable`
+and their coverage. Observed accounts report `recorded`, `pending_review`, `unrecorded`, or
+`unknown`. Recorded accounts take precedence over pending drafts. A draft approved in the inbox
+but absent from the ledger appears as `pending_review` with `approval: approved` in the matching
+draft entry. Only unrecorded accounts with a valid local comparison have a `selectionToken`.
+Partial collection is informational. When the report contains failures its overall exit is `7`
+for unavailable or unstable local files, `3` for missing or invalid ledgers, `6` for invalid or
+over-limit inboxes, or `4` for unavailable PR collection, in that order. `--out` still saves those
+reports. `--select` returns `stagedDraftPaths`, or exit `6` with `code: selection_changed` when a
+token or local state fails the recheck. `release-notes --json` reports the output path and counts,
+while the `.json` document uses `clarissimi.release-notes/v1` with `groups` and `undated` records.
+`clarissimi workspace-status --json` reports `schemaVersion: clarissimi.workspace-status/v1`
+and `repositories`. Each entry includes its absolute `root`, `ok`, `exitCode`, `ledger`, `config`,
+`outputs`, `inbox`, and `nextActions`. A mixed report still includes every selected entry.
+Its overall exit code is the first applicable result in this order: `7` for unavailable paths or
+I/O, `3` for missing or invalid ledger, `2` for invalid or unsupported config, `6` for inbox issues,
+and `8` for output drift. A valid pending draft or absent inbox does not affect the exit code.
+`workspace-status --consistent` adds `outputs.attempts` for the observed comparison. It reports
+`outputs.status: unstable` with exit `7` if the second attempt observes a lock or changing inputs.
 `clarissimi rebuild --check --json` adds `checked: true` and `checkedFiles` with the compared path
 names; existing rebuild output fields retain their meanings.
 

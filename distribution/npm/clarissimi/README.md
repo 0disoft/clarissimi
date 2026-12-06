@@ -13,7 +13,8 @@ npm install --global clarissimi
 clarissimi --help
 ```
 
-The stable `1.1.0` release includes the repository-owned `render-page` command. ADR 0062 keeps
+The stable `1.8.0` release adds release recognition planning and acknowledgment exports alongside
+the repository-owned `render-page` command. ADR 0062 keeps
 existing commands, options, documented JSON keys and types, exit meanings, config, and registered
 ledger versions compatible throughout the CLI `1.x` line. Private workspace packages remain
 `0.0.0`.

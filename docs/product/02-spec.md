@@ -39,8 +39,30 @@ agent may draft directly or delegate the draft to another LLM, but public recogn
 assessment-only and must not preserve AI agent, provider, prompt, or model provenance.
 Clarissimi may stage unapproved agent-authored drafts in a repository-local draft inbox for
 maintainer review. Staged drafts are review candidates, not public recognition records.
-Closed issues, linked issue authors, reviewers, release validators, and broader manual attribution
-remain later capabilities; the first implementation should avoid broad attribution complexity.
+For a merged PR, maintainers may select discovered reviewers and verified linked-issue authors by
+GitHub account ID and stage one evidence-backed draft per selected account. A local review page
+shows proposed public wording and supporting evidence from the saved review manifest before the
+maintainer decides on approval. Closed issues as standalone events, release validators, and
+broader manual attribution remain deferred.
+
+Maintainers may list merged PR candidates without collecting changed files or running an AI
+provider. Explicit selection checks that the account, roles, and observed evidence still match
+the list before creating a draft.
+
+Maintainers may prepare an All Contributors configuration proposal from an approved ledger and
+existing contributor entries. The proposal identifies unmapped categories separately and leaves
+application to the maintainer. A local workspace report checks selected repositories for ledger
+errors, derived output drift, and drafts awaiting review.
+
+Export review may use maintainer decisions attached to identified, hashed ledger records to
+select an external contribution type or reconcile a renamed GitHub login. Stale or conflicting
+decisions are surfaced before a proposal can be saved.
+
+For a release, maintainers may compare contributors on explicitly selected PRs across local
+repositories against approved ledgers and draft inboxes. The plan reports unknown results when
+the inputs cannot be checked and supports explicit selection of missing recognition for staging.
+Maintainers may also render approved wording and evidence links as a local release thank-you
+draft for an explicit repository scope and merge-date range.
 
 ## Evidence Inputs
 

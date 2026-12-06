@@ -1,7 +1,10 @@
 export * from "./types.js";
 export {
+  IndexedContributionLedger,
   appendPublicContributionRecord,
+  assertRepositorySafePublicRecord,
   assertUniqueContributionRecords,
+  contributionIdentityKey,
   parseContributionsJsonl,
   renderContributionsJsonl,
   renderPrettyJson,
@@ -24,3 +27,11 @@ export { renderContributorPage } from "./contributor-page.js";
 export type { ContributorPageOptions } from "./contributor-page.js";
 export * from "./analytics.js";
 export * from "./outputs.js";
+export { renderReviewPage } from "./review-page.js";
+export { buildReleaseNotesDocument, renderReleaseNotesMarkdown } from "./release-notes.js";
+export { AllContributorsDecisionsError } from "./all-contributors-review.js";
+export {
+  AllContributorsConfigError,
+  AllContributorsSelectionError,
+  planAllContributorsExport,
+} from "./all-contributors.js";

@@ -36,6 +36,13 @@ stale file, validate the canonical ledger, run `rebuild --out-dir . --check`, an
 outputs from the ledger if the check reports drift.
 When `--ledger` names an alias, inspect the lock beside the resolved canonical ledger path.
 
+For resumable live drafting, the same writer checks apply to a sibling `<progress>.lock`. After
+confirming the progress writer has stopped and clearing a stale lock, resume with the original
+PR selection and options. If a draft file conflicts with its receipt, preserve the conflicting
+file and restore the original staged bytes before resuming. A ready draft can be written from the
+saved progress once the conflicting filename is clear. A provider call marked as started may
+already have been billed and can be retried only with explicit CLI intent.
+
 Integrity checks after restore:
 
 - `clarissimi validate-ledger`

@@ -104,12 +104,12 @@ const requiredCurrentStateText = new Map([
   [
     "README.md",
     [
-      "0disoft/clarissimi@v1.1.0",
-      "`gallery` is available in the current immutable `v1.1.0` release and moving `v1` line.",
+      "0disoft/clarissimi@v1.8.0",
+      "`gallery` is available in the current immutable `v1.8.0` release and moving `v1` line.",
       "clarissimi completion <bash|zsh|fish|powershell>",
     ],
   ],
-  ["SECURITY.md", ["`v1.1.0`", "moving `v1` release line"]],
+  ["SECURITY.md", ["`v1.8.0`", "moving `v1` release line"]],
 ]);
 
 export async function validateDocs(options = {}) {

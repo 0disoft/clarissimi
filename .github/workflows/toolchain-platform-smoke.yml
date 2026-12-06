@@ -57,3 +57,13 @@ jobs:
 
       - name: Verify Action bundle
         run: pnpm run bundle:action:check
+
+      - name: Verify installed CLI and v1.1.0 compatibility
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/clarissimi-baseline"
+          mkdir -p "$baseline"
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock --prefix "$baseline" clarissimi@1.1.0
+          node scripts/verify-standalone-cli-package.mjs --baseline-cli "$baseline/node_modules/clarissimi/dist/clarissimi.js"

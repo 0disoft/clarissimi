@@ -4,21 +4,27 @@ import { dirname, join } from "node:path";
 import {
   CONTRIBUTORS_JSON_PATH,
   CONTRIBUTORS_MARKDOWN_PATH,
+  IndexedContributionLedger,
   STATIC_DATA_JSON_PATH,
   RendererValidationError,
-  assertUniqueContributionRecords,
-  parseContributionsJsonl,
 } from "@clarissimi/renderers";
 
 import { canonicalFilePath, readTextFile, withFileLock } from "./io.js";
 import { assertLedgerIsSeparateFromOutputs, pathKey } from "./paths.js";
 
+type LedgerReadOptions = { readonly allowMissing?: boolean };
+interface LedgerSnapshot {
+  readonly text: string;
+  readonly indexed: IndexedContributionLedger;
+}
+export type ReadIndexedLedger = (options?: LedgerReadOptions) => Promise<IndexedContributionLedger>;
+
 export async function withLedgerOutputLocks<T>(
   source: string,
   destination: string | undefined,
-  task: () => Promise<T>,
+  task: (read: ReadIndexedLedger) => Promise<T>,
 ): Promise<T> {
-  await readLedgerRecords(source, { allowMissing: true });
+  const beforeLock = await readLedgerSnapshot(source, { allowMissing: true });
   if (destination !== undefined) {
     const outDir = dirname(dirname(destination));
     await assertLedgerIsSeparateFromOutputs(source, [
@@ -42,7 +48,7 @@ export async function withLedgerOutputLocks<T>(
         throw new Error("Selected ledger path changed while acquiring its lock.");
       }
     }
-    return task();
+    return task(async (options) => (await readLedgerSnapshot(source, options, beforeLock)).indexed);
   };
   return acquire(0);
 }
@@ -56,12 +62,26 @@ export class CliLedgerValidationError extends RendererValidationError {
 
 export async function readLedgerRecords(
   path: string,
-  options: { readonly allowMissing?: boolean } = {},
-): Promise<ReturnType<typeof parseContributionsJsonl>> {
+  options: LedgerReadOptions = {},
+): Promise<IndexedContributionLedger["records"]> {
+  return (await readIndexedLedger(path, options)).records;
+}
+
+export async function readIndexedLedger(
+  path: string,
+  options: LedgerReadOptions = {},
+): Promise<IndexedContributionLedger> {
+  return (await readLedgerSnapshot(path, options)).indexed;
+}
+
+async function readLedgerSnapshot(
+  path: string,
+  options?: LedgerReadOptions,
+  prior?: LedgerSnapshot,
+): Promise<LedgerSnapshot> {
   try {
-    const records = parseContributionsJsonl(await readLedgerText(path, options));
-    assertUniqueContributionRecords(records);
-    return records;
+    const text = await readLedgerText(path, options);
+    return prior?.text === text ? prior : { text, indexed: IndexedContributionLedger.parse(text) };
   } catch (error) {
     if (error instanceof RendererValidationError) {
       throw new CliLedgerValidationError(error);

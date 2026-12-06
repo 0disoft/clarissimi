@@ -1,20 +1,25 @@
-import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { lstat, readdir, stat } from "node:fs/promises";
+import { basename, dirname, extname, join } from "node:path";
 
 import { checkExternalDraftApproval, createDraftApprovalSnapshot } from "@clarissimi/core";
 import {
   CONTRIBUTIONS_JSONL_PATH,
   DRAFTS_DIR_PATH,
   RendererValidationError,
-  assertUniqueContributionRecords,
+  planRecognitionOutputs,
   renderPrettyJson,
-  renderRecognitionOutputs,
+  renderReviewPage,
   toDraftReviewRecord,
-  toPublicContributionRecord,
 } from "@clarissimi/renderers";
 import { validateContributionAssessment, type ContributionAssessment } from "@clarissimi/schemas";
 
-import { CliUsageError, getBooleanFlag, getStringFlag, type ParsedArgs } from "./args.js";
+import {
+  CliUsageError,
+  getBooleanFlag,
+  getRepeatedStringFlag,
+  getStringFlag,
+  type ParsedArgs,
+} from "./args.js";
 import { CliConfigError, validateConfigFile } from "./config.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import {
@@ -26,7 +31,7 @@ import {
   writeTextFilesAtomically,
   type CliIo,
 } from "./io.js";
-import { CliLedgerValidationError, readLedgerRecords, withLedgerOutputLocks } from "./ledger.js";
+import { CliLedgerValidationError, withLedgerOutputLocks } from "./ledger.js";
 import { resolveIncludeAutomationContributors, resolveMarkdownSummary } from "./output-options.js";
 import { planRenderedOutputs } from "./output-plan.js";
 import { writeFailure, writeOutput } from "./output.js";
@@ -34,6 +39,7 @@ import { assertConfigIsSeparateFromOutputs, pathKey, pathsReferToSameFile } from
 
 const MANIFEST_SCHEMA = "clarissimi.review-batch/v1";
 const MAX_DRAFTS = 25;
+const MAX_INBOX_FILES = 1_000;
 const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
 const HASH_DATE = "2026-10-26T00:00:00.000Z";
 
@@ -49,6 +55,13 @@ interface ReviewManifest {
   readonly entries: readonly ReviewEntry[];
 }
 
+function isAlreadyApproved(assessment: ContributionAssessment): boolean {
+  return (
+    assessment.maintainerApprovalStatus === "approved" &&
+    checkExternalDraftApproval(assessment) === "valid"
+  );
+}
+
 export async function runReviewDrafts(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
   if (args.positionals.length > 0)
     throw new CliUsageError("review-drafts does not accept positional arguments.");
@@ -56,8 +69,12 @@ export async function runReviewDrafts(args: ParsedArgs, io: CliIo): Promise<CliE
   if (reviewFlag === undefined) throw new CliUsageError("review-drafts requires --review <path>.");
   const reviewPath = resolveFromCwd(io.cwd, reviewFlag);
   const approve = getBooleanFlag(args, "approve");
+  const selection = getRepeatedStringFlag(args, "draft");
   if (approve && args.flags.has("drafts-dir"))
     throw new CliUsageError("Approval uses the inbox recorded in --review; omit --drafts-dir.");
+  if (approve && selection.length > 0)
+    throw new CliUsageError("Approval uses the drafts recorded in --review; omit --draft.");
+  if (selection.length > 0) assertBatchSize(selection.length);
   if (
     !approve &&
     ["ledger", "out-dir", "markdown-summary", "exclude-automation-contributors"].some((name) =>
@@ -72,21 +89,21 @@ export async function runReviewDrafts(args: ParsedArgs, io: CliIo): Promise<CliE
       );
       if (pathKey(dirname(await canonicalFilePath(reviewPath))) === pathKey(draftsDir))
         throw new CliUsageError("Save the review manifest outside the draft inbox.");
-      const files = (await readdir(draftsDir, { withFileTypes: true })).filter((file) =>
-        file.name.endsWith(".json"),
-      );
-      if (files.length > 1_000)
-        throw new CliUsageError("Draft inbox exceeds 1,000 files; select a smaller inbox.");
+      const explicitSelection = selection.length > 0;
+      const filenames = explicitSelection
+        ? selectInboxFilenames(draftsDir, selection)
+        : await listInboxFilenames(draftsDir);
       const entries: ReviewEntry[] = [];
-      for (const file of files.sort((left, right) => left.name.localeCompare(right.name))) {
-        const current = await readInboxAssessment(draftsDir, file.name);
-        if (
-          current.maintainerApprovalStatus === "approved" &&
-          checkExternalDraftApproval(current) === "valid"
-        )
+      for (const filename of filenames.sort((left, right) => left.localeCompare(right))) {
+        if (explicitSelection) await assertSelectedDraftFile(draftsDir, filename);
+        const current = await readInboxAssessment(draftsDir, filename);
+        if (isAlreadyApproved(current)) {
+          if (explicitSelection)
+            throw new CliUsageError("A selected draft is already approved. Select pending drafts.");
           continue;
+        }
         const assessment = toDraftReviewRecord(current);
-        entries.push({ filename: file.name, contentSha256: contentHash(assessment), assessment });
+        entries.push({ filename, contentSha256: contentHash(assessment), assessment });
         if (entries.length > MAX_DRAFTS) assertBatchSize(entries.length);
       }
       assertBatchSize(entries.length);
@@ -136,6 +153,125 @@ export async function runReviewDrafts(args: ParsedArgs, io: CliIo): Promise<CliE
   }
 }
 
+export async function runRenderReview(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
+  if (args.positionals.length > 0)
+    throw new CliUsageError("render-review does not accept positional arguments.");
+  const reviewFlag = getStringFlag(args, "review");
+  const outFlag = getStringFlag(args, "out");
+  if (
+    reviewFlag === undefined ||
+    outFlag === undefined ||
+    extname(outFlag).toLowerCase() !== ".html"
+  )
+    throw new CliUsageError("render-review requires --review <path> and --out <path.html>.");
+  const reviewPath = resolveFromCwd(io.cwd, reviewFlag);
+  const htmlPath = resolveFromCwd(io.cwd, outFlag);
+  try {
+    const manifest = parseManifest(await readBoundedJson(reviewPath, MAX_MANIFEST_BYTES));
+    for (const entry of manifest.entries) assertReviewedHash(entry.assessment, entry.contentSha256);
+    const html = renderReviewPage(basename(reviewPath), manifest.entries);
+    await writeTextFileExclusive(htmlPath, html);
+    writeOutput(io, args, {
+      ok: true,
+      command: "render-review",
+      reviewPath,
+      htmlPath,
+      drafts: manifest.entries.length,
+      message: `Saved HTML review: ${htmlPath}`,
+    });
+    return CLI_EXIT_CODES.success;
+  } catch (error) {
+    if (error instanceof CliUsageError) throw error;
+    writeFailure(io, args, "render-review", error);
+    return error instanceof RendererValidationError
+      ? CLI_EXIT_CODES.policyRejection
+      : CLI_EXIT_CODES.writeFailure;
+  }
+}
+
+export async function inspectReviewInbox(
+  path: string,
+  observe?: (
+    filename: string,
+    assessment: ContributionAssessment,
+    approval: "draft" | "approved",
+  ) => void,
+) {
+  let draftsDir: string;
+  let filenames: string[];
+  try {
+    draftsDir = await canonicalFilePath(path);
+    filenames = await listInboxFilenames(draftsDir);
+  } catch (error) {
+    if (error instanceof CliUsageError) return { status: "limitExceeded" } as const;
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return { status: "missing", pending: 0, approved: 0, invalid: [] } as const;
+    return { status: "unreadable" } as const;
+  }
+  let pending = 0;
+  let approved = 0;
+  const invalid: string[] = [];
+  for (const filename of filenames.sort()) {
+    try {
+      const assessment = await readInboxAssessment(draftsDir, filename);
+      if (isAlreadyApproved(assessment)) {
+        observe?.(filename, assessment, "approved");
+        approved += 1;
+      } else {
+        toDraftReviewRecord(assessment);
+        observe?.(filename, assessment, "draft");
+        pending += 1;
+      }
+    } catch {
+      invalid.push(filename);
+    }
+  }
+  return {
+    status: invalid.length === 0 ? ("valid" as const) : ("invalid" as const),
+    pending,
+    approved,
+    invalid,
+  };
+}
+
+async function listInboxFilenames(draftsDir: string): Promise<string[]> {
+  const filenames = (await readdir(draftsDir)).filter((filename) => filename.endsWith(".json"));
+  if (filenames.length > MAX_INBOX_FILES)
+    throw new CliUsageError("Draft inbox exceeds 1,000 files. Select filenames with --draft.");
+  return filenames;
+}
+
+function selectInboxFilenames(draftsDir: string, selection: readonly string[]): string[] {
+  if (
+    selection.some(
+      (filename) =>
+        !filename.endsWith(".json") || /[/\\:]/.test(filename) || filename.includes("\0"),
+    )
+  ) {
+    throw new CliUsageError("--draft requires a JSON basename within the inbox.");
+  }
+  if (
+    new Set(selection.map((filename) => pathKey(join(draftsDir, filename)))).size !==
+    selection.length
+  )
+    throw new CliUsageError("Selected draft filenames must be unique.");
+  return [...selection];
+}
+
+async function assertSelectedDraftFile(draftsDir: string, filename: string): Promise<void> {
+  try {
+    const info = await lstat(join(draftsDir, filename));
+    if (!info.isFile())
+      throw new CliUsageError("A selected draft is not a regular file in the inbox.");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      throw new CliUsageError(
+        "A selected draft was not found. Check the filename and --drafts-dir.",
+      );
+    throw error;
+  }
+}
+
 async function approveReviewBatch(
   manifest: ReviewManifest,
   reviewPath: string,
@@ -150,27 +286,15 @@ async function approveReviewBatch(
   );
   const ledgerPath = await canonicalFilePath(requestedLedgerPath);
   const outDir = resolveFromCwd(io.cwd, getStringFlag(args, "out-dir") ?? ".");
-  return withLedgerOutputLocks(ledgerPath, join(outDir, CONTRIBUTIONS_JSONL_PATH), async () => {
+  const outputLedgerPath = join(outDir, CONTRIBUTIONS_JSONL_PATH);
+  return withLedgerOutputLocks(ledgerPath, outputLedgerPath, async (readLedger) => {
     if (pathKey(await canonicalFilePath(requestedLedgerPath)) !== pathKey(ledgerPath))
       throw new Error("Selected ledger path changed while acquiring its lock.");
     const approved: { path: string; assessment: ContributionAssessment }[] = [];
     for (const entry of manifest.entries) {
       const current = await readInboxDraft(draftsDir, entry.filename);
-      if (
-        contentHash(current) !== entry.contentSha256 ||
-        contentHash(toDraftReviewRecord(entry.assessment)) !== entry.contentSha256
-      ) {
-        throw new RendererValidationError(
-          "A reviewed draft or manifest changed; generate and review a new manifest.",
-          [
-            {
-              path: "$.approvalSnapshot.contentSha256",
-              code: "approval_snapshot_mismatch",
-              message: "Review changed content again before approval.",
-            },
-          ],
-        );
-      }
+      assertReviewedHash(current, entry.contentSha256);
+      assertReviewedHash(entry.assessment, entry.contentSha256);
       approved.push({
         path: join(draftsDir, entry.filename),
         assessment: {
@@ -180,19 +304,18 @@ async function approveReviewBatch(
         },
       });
     }
-    const existing = await readLedgerRecords(ledgerPath, { allowMissing: true });
-    const records = [
-      ...existing,
-      ...approved.map((entry) => toPublicContributionRecord(entry.assessment)),
-    ];
-    assertUniqueContributionRecords(records);
-    const outputs = renderRecognitionOutputs(records, {
-      summary: resolveMarkdownSummary(args, configResult.config),
-      includeAutomationContributors: resolveIncludeAutomationContributors(
-        args,
-        configResult.config,
-      ),
-    });
+    const { outputs, recordCount } = planRecognitionOutputs(
+      await readLedger({ allowMissing: true }),
+      approved.map((entry) => entry.assessment),
+      {
+        summary: resolveMarkdownSummary(args, configResult.config),
+        includeAutomationContributors: resolveIncludeAutomationContributors(
+          args,
+          configResult.config,
+        ),
+      },
+      "indexed",
+    );
     const plan = await planRenderedOutputs(outDir, ledgerPath, outputs);
     const files = new Map(plan.entries.map((entry) => [entry.path, entry.value]));
     files.set(ledgerPath, outputs.contributionsJsonl);
@@ -221,7 +344,7 @@ async function approveReviewBatch(
     await writeTextFilesAtomically(entries, ledgerPath);
     return {
       imported: approved.length,
-      records: records.length,
+      records: recordCount,
       ledgerPath,
       outputDirectory: outDir,
     };
@@ -266,10 +389,24 @@ function contentHash(assessment: ContributionAssessment): string {
   return createDraftApprovalSnapshot(assessment, HASH_DATE).contentSha256;
 }
 
+function assertReviewedHash(assessment: ContributionAssessment, expected: string): void {
+  if (contentHash(assessment) === expected) return;
+  throw new RendererValidationError(
+    "A reviewed draft or manifest changed; generate and review a new manifest.",
+    [
+      {
+        path: "$.approvalSnapshot.contentSha256",
+        code: "approval_snapshot_mismatch",
+        message: "Review changed content again before approval.",
+      },
+    ],
+  );
+}
+
 function assertBatchSize(count: number): void {
   if (count < 1 || count > MAX_DRAFTS)
     throw new CliUsageError(
-      "Review batches require 1 to 25 selected drafts; use a separate inbox for a smaller batch.",
+      "Review batches require 1 to 25 selected drafts. Repeat --draft to select a smaller batch.",
     );
 }
 

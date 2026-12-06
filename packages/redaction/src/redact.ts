@@ -146,6 +146,8 @@ export function redactText(input: string): RedactedText {
 }
 
 function redactPrivateKeyBlocks(input: string, occurrences: RedactionOccurrence[]): string {
+  if (!input.includes("-----BEGIN ")) return input;
+
   const begin = new RegExp(`-----BEGIN ${PRIVATE_KEY_LABEL_SOURCE}-----`, "g");
   const end = new RegExp(`-----END ${PRIVATE_KEY_LABEL_SOURCE}-----`, "g");
   const parts: string[] = [];
@@ -174,6 +176,8 @@ function redactPrivateKeyBlocks(input: string, occurrences: RedactionOccurrence[
 }
 
 function redactUrlCredentials(input: string, occurrences: RedactionOccurrence[]): string {
+  if (!input.includes("@") || !input.includes("://")) return input;
+
   // Scan maximal scheme tokens once; retrying an unbounded scheme regex at each
   // character of a failed candidate would make long non-URL strings quadratic.
   const tokens = /[A-Z0-9+.-]+/gi;
@@ -206,6 +210,8 @@ function redactUrlCredentials(input: string, occurrences: RedactionOccurrence[])
 }
 
 function redactEmailAddresses(input: string, occurrences: RedactionOccurrence[]): string {
+  if (!input.includes("@")) return input;
+
   const localParts = /[A-Z0-9._%+-]+/gi;
   const email = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/iy;
   const parts: string[] = [];

@@ -245,7 +245,7 @@ function parsePullRequest(value: unknown): LiveGitHubPullRequest {
     labels: parseLabels(value.labels),
   };
 
-  assignOptional(pullRequest, "body", expectOptionalNullableString(value.body, "body"));
+  assignOptional(pullRequest, "body", expectOptionalNullableText(value.body, "body"));
   assignOptional(
     pullRequest,
     "mergedAt",
@@ -280,7 +280,7 @@ function parseReviewComment(value: unknown): LiveGitHubReviewComment {
     id: expectStringOrNumber(value.id, "id"),
   };
 
-  assignOptional(comment, "body", expectOptionalNullableString(value.body, "body"));
+  assignOptional(comment, "body", expectOptionalNullableText(value.body, "body"));
   assignOptional(comment, "htmlUrl", expectOptionalNullableString(value.html_url, "html_url"));
   assignOptional(comment, "path", expectOptionalNullableString(value.path, "path"));
   assignOptional(comment, "diffHunk", expectOptionalNullableString(value.diff_hunk, "diff_hunk"));
@@ -309,7 +309,7 @@ function parseReview(value: unknown): LiveGitHubReview {
     throw new GitHubApiClientError("unexpected_response", "Unexpected review state.");
   }
   const review: LiveGitHubReview = { id: expectStringOrNumber(value.id, "review.id"), state };
-  assignOptional(review, "body", expectOptionalNullableString(value.body, "review.body"));
+  assignOptional(review, "body", expectOptionalNullableText(value.body, "review.body"));
   assignOptional(
     review,
     "htmlUrl",
@@ -327,7 +327,7 @@ function parseIssue(value: unknown): LiveGitHubIssue {
     htmlUrl: expectString(value.html_url, "issue.html_url"),
     isPullRequest: isRecord(value.pull_request),
   };
-  assignOptional(issue, "body", expectOptionalNullableString(value.body, "issue.body"));
+  assignOptional(issue, "body", expectOptionalNullableText(value.body, "issue.body"));
   if (isRecord(value.user)) assignOptional(issue, "user", parseActor(value.user));
   return issue;
 }
@@ -578,6 +578,10 @@ function expectOptionalNullableString(value: unknown, field: string): string | n
   }
 
   return expectString(value, field);
+}
+
+function expectOptionalNullableText(value: unknown, field: string): string | null | undefined {
+  return typeof value === "string" ? value : expectOptionalNullableString(value, field);
 }
 
 function expectNumber(value: unknown, field: string): number {

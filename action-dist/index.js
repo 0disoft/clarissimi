@@ -867,7 +867,7 @@ function parsePullRequest(value) {
     user,
     labels: parseLabels(value.labels)
   };
-  assignOptional(pullRequest, "body", expectOptionalNullableString(value.body, "body"));
+  assignOptional(pullRequest, "body", expectOptionalNullableText(value.body, "body"));
   assignOptional(pullRequest, "mergedAt", expectOptionalNullableString(value.merged_at, "merged_at"));
   assignOptional(pullRequest, "mergeCommitSha", expectOptionalNullableString(value.merge_commit_sha, "merge_commit_sha"));
   return pullRequest;
@@ -888,7 +888,7 @@ function parseReviewComment(value) {
   const comment = {
     id: expectStringOrNumber(value.id, "id")
   };
-  assignOptional(comment, "body", expectOptionalNullableString(value.body, "body"));
+  assignOptional(comment, "body", expectOptionalNullableText(value.body, "body"));
   assignOptional(comment, "htmlUrl", expectOptionalNullableString(value.html_url, "html_url"));
   assignOptional(comment, "path", expectOptionalNullableString(value.path, "path"));
   assignOptional(comment, "diffHunk", expectOptionalNullableString(value.diff_hunk, "diff_hunk"));
@@ -910,7 +910,7 @@ function parseReview(value) {
     throw new GitHubApiClientError("unexpected_response", "Unexpected review state.");
   }
   const review = { id: expectStringOrNumber(value.id, "review.id"), state };
-  assignOptional(review, "body", expectOptionalNullableString(value.body, "review.body"));
+  assignOptional(review, "body", expectOptionalNullableText(value.body, "review.body"));
   assignOptional(review, "htmlUrl", expectOptionalNullableString(value.html_url, "review.html_url"));
   if (isRecord(value.user))
     assignOptional(review, "user", parseActor(value.user));
@@ -924,7 +924,7 @@ function parseIssue(value) {
     htmlUrl: expectString(value.html_url, "issue.html_url"),
     isPullRequest: isRecord(value.pull_request)
   };
-  assignOptional(issue, "body", expectOptionalNullableString(value.body, "issue.body"));
+  assignOptional(issue, "body", expectOptionalNullableText(value.body, "issue.body"));
   if (isRecord(value.user))
     assignOptional(issue, "user", parseActor(value.user));
   return issue;
@@ -1093,6 +1093,9 @@ function expectOptionalNullableString(value, field) {
     return value;
   }
   return expectString(value, field);
+}
+function expectOptionalNullableText(value, field) {
+  return typeof value === "string" ? value : expectOptionalNullableString(value, field);
 }
 function expectNumber(value, field) {
   if (typeof value !== "number" || !Number.isInteger(value)) {

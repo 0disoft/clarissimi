@@ -3773,9 +3773,11 @@ function isRecord4(value) {
 }
 
 // packages/action/dist/json-input.js
-import { readFile as readFile3 } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+var MAX_ACTION_JSON_BYTES = 32 * 1024 * 1024;
 async function readActionJsonFile(path) {
-  const text = await readFile3(path, "utf8");
+  const text = await readBoundedJsonText(path);
   try {
     return JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch (error) {
@@ -3784,6 +3786,26 @@ async function readActionJsonFile(path) {
     const location = /\(line ([1-9]\d*) column ([1-9]\d*)\)$/.exec(error.message);
     const detail = location === null ? "" : ` at line ${location[1]}, column ${location[2]}`;
     throw new SyntaxError(`Invalid JSON in Action input${detail}.`);
+  }
+}
+async function readBoundedJsonText(path) {
+  const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size > MAX_ACTION_JSON_BYTES) {
+      throw new Error("Action JSON input must be a regular file of at most 32 MiB.");
+    }
+    const buffer = Buffer.alloc(info.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0)
+        return buffer.toString("utf8", 0, offset);
+      offset += bytesRead;
+    }
+    throw new Error("Action JSON input grew while being read.");
+  } finally {
+    await file.close();
   }
 }
 
@@ -4974,7 +4996,7 @@ function assertClarissimiOutputPath(path) {
 }
 
 // packages/action/dist/run.js
-import { readFile as readFile4, realpath as realpath4 } from "node:fs/promises";
+import { readFile as readFile3, realpath as realpath4 } from "node:fs/promises";
 import { isAbsolute as isAbsolute6, join as join7, resolve as resolve3 } from "node:path";
 import { tmpdir as tmpdir2 } from "node:os";
 
@@ -6704,7 +6726,7 @@ function validateSourceCommentInput(input) {
 async function readExistingRecognitionRecords(repositoryDir) {
   const ledgerPath = join7(repositoryDir, CONTRIBUTIONS_JSONL_PATH);
   try {
-    return parseContributionsJsonl(await readFile4(ledgerPath, "utf8"));
+    return parseContributionsJsonl(await readFile3(ledgerPath, "utf8"));
   } catch (error) {
     if (isNodeError3(error) && error.code === "ENOENT") {
       return [];

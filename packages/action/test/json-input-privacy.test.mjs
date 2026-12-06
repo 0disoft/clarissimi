@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -98,6 +98,33 @@ test("Action JSON reading preserves BOM support and filesystem error codes", asy
   await withInput('\uFEFF{"ok":true}', async (path, directory) => {
     assert.deepEqual(await readActionJsonFile(path), { ok: true });
     await assert.rejects(readActionJsonFile(join(directory, "missing.json")), { code: "ENOENT" });
+  });
+});
+
+test("Action rejects an event exceeding its JSON input limit before parsing", async () => {
+  await withInput("{}", async (path, directory) => {
+    await truncate(path, 32 * 1024 * 1024 + 1);
+    const output = join(directory, "output.txt");
+    let stdout = "";
+    let stderr = "";
+    let requests = 0;
+    const liveGitHubClient = createGitHubApiClient({
+      fetch: async () => {
+        requests += 1;
+        throw new Error("Unexpected network request.");
+      },
+    });
+    const code = await runActionFromEnvironment(
+      { INPUT_MODE: "dry-run", INPUT_EVENT_PATH: path, GITHUB_OUTPUT: output },
+      { stdout: (text) => (stdout += text), stderr: (text) => (stderr += text) },
+      { liveGitHubClient },
+    );
+
+    assert.equal(code, 4);
+    assert.equal(stderr, "Action JSON input must be a regular file of at most 32 MiB.\n");
+    assert.equal(stdout, "");
+    assert.equal(requests, 0);
+    await assert.rejects(stat(output), { code: "ENOENT" });
   });
 });
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import fs, { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -61,29 +62,43 @@ test("export rejects missing or changed destination records before writing any o
       assert.equal(await readFile(join(destination, "CONTRIBUTORS.md"), "utf8"), "keep history");
     }
   }));
-test("export waits for the destination lock and preserves concurrently added records", () =>
+test("export waits for the destination lock and preserves concurrently added records", (t) =>
   fixture(async (dir, destination, record) => {
     const source = join(dir, "source.jsonl");
-    const target = join(destination, ".clarissimi/contributions.jsonl");
+    const target = join(await realpath(destination), ".clarissimi", "contributions.jsonl");
+    const lock = `${target}.lock`;
+    const concurrentLedger = `${JSON.stringify(record)}\n`;
     await writeFile(source, "");
     let pending;
-    let completed = false;
-    await withFileLock(`${target}.lock`, async () => {
-      pending = run(["rebuild", "--ledger", source, "--out-dir", destination], dir).then(
-        (value) => {
-          completed = true;
-          return value;
-        },
-      );
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      assert.equal(completed, false);
-      await writeFile(target, `${JSON.stringify(record)}\n`);
+    await withFileLock(lock, async () => {
+      const contested = Promise.withResolvers();
+      const open = fs.open;
+      const openMock = t.mock.method(fs, "open", async (path, flags, ...options) => {
+        try {
+          return await open(path, flags, ...options);
+        } catch (error) {
+          if (path === lock && flags === "wx" && error.code === "EEXIST") contested.resolve();
+          throw error;
+        }
+      });
+      syncBuiltinESMExports();
+      try {
+        pending = run(["rebuild", "--ledger", source, "--out-dir", destination], dir);
+        const firstOutcome = await Promise.race([
+          contested.promise.then(() => "destination lock contested"),
+          pending.then(() => "export completed"),
+        ]);
+        assert.equal(firstOutcome, "destination lock contested");
+        await writeFile(target, concurrentLedger);
+      } finally {
+        openMock.mock.restore();
+        syncBuiltinESMExports();
+      }
     });
     assert.equal((await pending).code, 3);
-    assert.equal(
-      JSON.parse(await readFile(target, "utf8")).source.pullRequestNumber,
-      record.source.pullRequestNumber,
-    );
+    assert.equal(await readFile(target, "utf8"), concurrentLedger);
+    await assert.rejects(fs.stat(join(destination, "CONTRIBUTORS.md")), { code: "ENOENT" });
+    await assert.rejects(fs.stat(lock), { code: "ENOENT" });
   }));
 test("empty directory export and same-ledger rebuild remain supported", () =>
   fixture(async (dir, destination, record) => {

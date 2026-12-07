@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstat, mkdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
@@ -22,7 +23,12 @@ import {
 
 import { readEnvInput } from "./environment.js";
 import { ActionUsageError } from "./errors.js";
-import { readActionInputChunks, readActionJsonFile } from "./json-input.js";
+import {
+  parseActionJson,
+  readActionInputBytes,
+  readActionInputChunks,
+  readActionJsonFile,
+} from "./json-input.js";
 import { writeActionSummaryJson, writeGitHubOutputs, writeGitHubStepSummary } from "./output.js";
 import {
   checkActionWorkspaceFile,
@@ -61,6 +67,14 @@ export async function runActionReleaseReport(
     ".json",
   );
   const baselinePath = resolveBaselinePath(workspace, env.INPUT_RELEASE_BASELINE_PATH);
+  const baselineDigest = readEnvInput(env.INPUT_RELEASE_BASELINE_SHA256)?.toLowerCase();
+  if (
+    baselineDigest !== undefined &&
+    (baselinePath === undefined || !/^[a-f0-9]{64}$/.test(baselineDigest))
+  )
+    throw new ActionUsageError(
+      "release-baseline-sha256 requires a baseline path and 64 hexadecimal digits.",
+    );
   const policy = readEnvInput(env.INPUT_RELEASE_BASELINE_POLICY) ?? "report";
   if (policy !== "report" && policy !== "require-comparable")
     throw new ActionUsageError("release-baseline-policy must be report or require-comparable.");
@@ -92,7 +106,10 @@ export async function runActionReleaseReport(
     : undefined;
   const comparison =
     current !== undefined && baselinePath !== undefined
-      ? compareReleaseReport(current, await readBaseline(workspace, baselinePath, repository))
+      ? compareReleaseReport(
+          current,
+          await readBaseline(workspace, baselinePath, repository, baselineDigest),
+        )
       : undefined;
   const blocked =
     policy === "require-comparable" &&
@@ -171,11 +188,18 @@ async function readBaseline(
   workspace: string,
   path: string,
   repository: string,
+  expectedSha256: string | undefined,
 ): Promise<ReleaseReportBaseline> {
   let value: unknown;
   try {
     await checkActionWorkspaceFile(workspace, path, "INPUT_RELEASE_BASELINE_PATH");
-    value = await readActionJsonFile(path, MAX_RELEASE_REPORT_BYTES);
+    const bytes = await readActionInputBytes(path, MAX_RELEASE_REPORT_BYTES);
+    if (
+      expectedSha256 !== undefined &&
+      createHash("sha256").update(bytes).digest("hex") !== expectedSha256
+    )
+      return { issue: "baseline_digest_mismatch" };
+    value = parseActionJson(bytes);
   } catch (error) {
     if (error instanceof ActionUsageError) throw error;
     return { issue: error instanceof SyntaxError ? "baseline_invalid" : "baseline_unavailable" };

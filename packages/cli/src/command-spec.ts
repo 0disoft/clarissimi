@@ -547,7 +547,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     name: "release-notes-aggregate",
     description: "Combine confirmed PR scopes into Markdown and a JSON release report.",
     usage:
-      "clarissimi release-notes-aggregate --confirmed <confirmed.json> [--confirmed <confirmed.json> ...] --out-dir <new-directory> [--json]",
+      "clarissimi release-notes-aggregate --confirmed <confirmed.json> [--confirmed <confirmed.json> ...] --out-dir <new-directory> [--section] [--json]",
     flags: [
       {
         name: "confirmed",
@@ -561,6 +561,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
         description: "Create report.json and notes.md in a new directory.",
         valueLabel: "path",
       },
+      { name: "section", description: "Also write an insertable acknowledgments.md section." },
       JSON_FLAG,
       HELP_FLAG,
     ],

@@ -146,6 +146,40 @@ and counts approval, wording, and evidence changes per shared PR. To fail when t
 selection cannot be verified, set `release-baseline-policy: require-comparable`. Verified
 changes still produce a successful report.
 
+### Pin a baseline from a trusted run
+
+After generating the snapshot in a trusted run, record its file SHA-256 with
+`sha256sum artifacts/current.json` and upload the unchanged JSON. Store the expected value in
+a trusted repository variable, for example `RELEASE_BASELINE_SHA256`. Use the digest of the JSON
+file itself. The Actions artifact digest covers the artifact container.
+[GitHub workflow artifacts](https://docs.github.com/en/actions/tutorials/store-and-share-data)
+
+Download that run's chosen artifact to `artifacts/baseline` before this step and pass the saved
+digest separately. For example, given the trusted run ID and access to the artifacts, use
+`gh run download "$BASELINE_RUN_ID" --name release-recognition-baseline --dir artifacts/baseline`.
+Keep the downloaded `current.json` byte-for-byte, including its line endings.
+[Downloading workflow artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+
+```yaml
+- name: Require the configured baseline digest
+  shell: bash
+  env:
+    EXPECTED_BASELINE_SHA256: ${{ vars.RELEASE_BASELINE_SHA256 }}
+  run: test -n "$EXPECTED_BASELINE_SHA256"
+- name: Verify the release against the pinned baseline
+  uses: ./
+  with:
+    mode: release-report
+    release-scope-path: release-review/scope-001.json
+    release-baseline-path: artifacts/baseline/current.json
+    release-baseline-sha256: ${{ vars.RELEASE_BASELINE_SHA256 }}
+    release-baseline-policy: require-comparable
+```
+
+When the JSON's bytes differ, the job fails with `baseline_digest_mismatch`. Verified approval
+changes still appear as comparison findings. With the default `report` policy, the mismatch is
+informational. The report step only reads the file already present in the checkout.
+
 ## Pre-Merge Decision Gate
 
 The `v1.8.0` gate reads the pull request event, bounded issue comments, and current repository

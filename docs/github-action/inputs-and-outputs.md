@@ -29,6 +29,7 @@
 - `release-notes-path`: optional new workspace-relative Markdown target for `release-report`
 - `release-snapshot-path`: optional new workspace-relative JSON snapshot for `release-report`
 - `release-baseline-path`: optional workspace-relative release recognition report JSON for `release-report`
+- `release-baseline-sha256`: optional expected SHA-256 of the original baseline JSON bytes, with a baseline path
 - `release-baseline-policy`: `report` (default) or `require-comparable` with a baseline path
 - `gate-mode`: `advisory` or `required`, default `advisory`; used only by `gate`
 - `draft-path`: approved `.clarissimi/drafts/*.json` path required by `promote-draft`
@@ -128,6 +129,7 @@ It emits `release-snapshot-path` for a written snapshot and `release-comparison-
 attempted baseline comparison. The comparison status is `unchanged`, `changed`,
 `scope_changed`, or `unverified`. The JSON run summary includes `releaseComparison` with
 scope digests, PR differences, unverified PRs, and approval change counts by PR.
+A pinned baseline with different bytes reports `releaseComparison.reason: baseline_digest_mismatch`.
 
 The proposal fields are populated after successful `propose`, `stage-draft`, and `promote-draft`
 runs. Dry-run leaves proposal fields empty.

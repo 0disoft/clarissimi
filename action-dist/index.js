@@ -3922,9 +3922,11 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 var MAX_ACTION_JSON_BYTES = 32 * 1024 * 1024;
 async function readActionJsonFile(path, maxBytes = MAX_ACTION_JSON_BYTES) {
-  const text = await readActionInputText(path, maxBytes);
+  return parseActionJson(await readActionInputBytes(path, maxBytes));
+}
+function parseActionJson(bytes) {
   try {
-    return JSON.parse(text.replace(/^\uFEFF/, ""));
+    return JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, ""));
   } catch (error) {
     if (!(error instanceof SyntaxError))
       throw error;
@@ -3933,7 +3935,7 @@ async function readActionJsonFile(path, maxBytes = MAX_ACTION_JSON_BYTES) {
     throw new SyntaxError(`Invalid JSON in Action input${detail}.`);
   }
 }
-async function readActionInputText(path, maxBytes = MAX_ACTION_JSON_BYTES) {
+async function readActionInputBytes(path, maxBytes = MAX_ACTION_JSON_BYTES) {
   const { file, size } = await openActionInputFile(path, maxBytes);
   try {
     const buffer = Buffer.alloc(size + 1);
@@ -3941,7 +3943,7 @@ async function readActionInputText(path, maxBytes = MAX_ACTION_JSON_BYTES) {
     while (offset < buffer.length) {
       const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
       if (bytesRead === 0)
-        return buffer.toString("utf8", 0, offset);
+        return buffer.subarray(0, offset);
       offset += bytesRead;
     }
     throw new Error("Action JSON input grew while being read.");
@@ -5040,14 +5042,7 @@ function renderReleaseNotesMarkdown(document) {
     lines.push(`Merge dates (UTC): ${literalMarkdown(document.window.from)} through ${literalMarkdown(document.window.until)} (exclusive).`, "");
   if (document.groups.length === 0)
     lines.push("selection" in document ? "No approved recognition for the selected pull requests." : "No approved recognition in this period.", "");
-  for (const { contributionType, entries } of document.groups) {
-    lines.push(`## ${escapeMarkdown(contributionType)}`, "");
-    for (const entry of entries) {
-      const links = entry.evidenceLinks.map((url, index) => `[Evidence ${index + 1}](${normalizeMarkdownLinkDestination(url, "$.evidenceLinks[]")})`);
-      lines.push(`- ${renderIdentity(entry)} \u2014 ${literalMarkdown(entry.publicRecognitionText)}${links.length === 0 ? "" : ` ${links.join(" \xB7 ")}`}`);
-    }
-    lines.push("");
-  }
+  renderAcknowledgmentGroups(lines, document.groups, "##");
   if (document.undated.length > 0) {
     lines.push("## Records without a merge date", "", "Omitted from the selected period:", "");
     for (const entry of document.undated)
@@ -5055,6 +5050,16 @@ function renderReleaseNotesMarkdown(document) {
     lines.push("");
   }
   return lines.join("\n");
+}
+function renderAcknowledgmentGroups(lines, groups, heading) {
+  for (const { contributionType, entries } of groups) {
+    lines.push(`${heading} ${escapeMarkdown(contributionType)}`, "");
+    for (const entry of entries) {
+      const links = entry.evidenceLinks.map((url, index) => `[Evidence ${index + 1}](${normalizeMarkdownLinkDestination(url, "$.evidenceLinks[]")})`);
+      lines.push(`- ${renderIdentity(entry)} \u2014 ${literalMarkdown(entry.publicRecognitionText)}${links.length === 0 ? "" : ` ${links.join(" \xB7 ")}`}`);
+    }
+    lines.push("");
+  }
 }
 function compareIdentity(left, right) {
   return compareDeterministically(left.repository, right.repository) || left.pullRequestNumber - right.pullRequestNumber || compareDeterministically(left.login, right.login);
@@ -6822,6 +6827,7 @@ function assignOptional5(target, key, value) {
 }
 
 // packages/action/dist/release-report.js
+import { createHash as createHash5 } from "node:crypto";
 import { lstat as lstat5, mkdir as mkdir5, realpath as realpath4, writeFile as writeFile4 } from "node:fs/promises";
 import { dirname as dirname5, isAbsolute as isAbsolute6, join as join7, relative as relative3, resolve as resolve3 } from "node:path";
 
@@ -7013,6 +7019,9 @@ async function runActionReleaseReport(env, io) {
   const notesPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_NOTES_PATH", ".md");
   const snapshotPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_SNAPSHOT_PATH", ".json");
   const baselinePath = resolveBaselinePath(workspace, env.INPUT_RELEASE_BASELINE_PATH);
+  const baselineDigest = readEnvInput(env.INPUT_RELEASE_BASELINE_SHA256)?.toLowerCase();
+  if (baselineDigest !== void 0 && (baselinePath === void 0 || !/^[a-f0-9]{64}$/.test(baselineDigest)))
+    throw new ActionUsageError("release-baseline-sha256 requires a baseline path and 64 hexadecimal digits.");
   const policy = readEnvInput(env.INPUT_RELEASE_BASELINE_POLICY) ?? "report";
   if (policy !== "report" && policy !== "require-comparable")
     throw new ActionUsageError("release-baseline-policy must be report or require-comparable.");
@@ -7024,7 +7033,7 @@ async function runActionReleaseReport(env, io) {
   const needsSnapshot = snapshotPath !== void 0 || baselinePath !== void 0;
   const report = await readReleaseAcknowledgments(workspace, repository, pullRequests);
   const current = needsSnapshot ? buildReleaseReportRepository(repository, pullRequests, report.status, report.status === "valid" ? report.selectedRecords : []) : void 0;
-  const comparison = current !== void 0 && baselinePath !== void 0 ? compareReleaseReport(current, await readBaseline(workspace, baselinePath, repository)) : void 0;
+  const comparison = current !== void 0 && baselinePath !== void 0 ? compareReleaseReport(current, await readBaseline(workspace, baselinePath, repository, baselineDigest)) : void 0;
   const blocked = policy === "require-comparable" && comparison?.status !== "changed" && comparison?.status !== "unchanged";
   const snapshot = current !== void 0 && snapshotPath !== void 0 ? renderPrettyJson({ schemaVersion: RELEASE_REPORT_SCHEMA, repositories: [current] }) : void 0;
   if (snapshot !== void 0 && Buffer.byteLength(snapshot) > MAX_RELEASE_REPORT_BYTES)
@@ -7087,11 +7096,14 @@ function resolveBaselinePath(workspace, value) {
     throw new ActionUsageError(`${name} must stay inside GITHUB_WORKSPACE.`);
   return path;
 }
-async function readBaseline(workspace, path, repository) {
+async function readBaseline(workspace, path, repository, expectedSha256) {
   let value;
   try {
     await checkActionWorkspaceFile(workspace, path, "INPUT_RELEASE_BASELINE_PATH");
-    value = await readActionJsonFile(path, MAX_RELEASE_REPORT_BYTES);
+    const bytes = await readActionInputBytes(path, MAX_RELEASE_REPORT_BYTES);
+    if (expectedSha256 !== void 0 && createHash5("sha256").update(bytes).digest("hex") !== expectedSha256)
+      return { issue: "baseline_digest_mismatch" };
+    value = parseActionJson(bytes);
   } catch (error) {
     if (error instanceof ActionUsageError)
       throw error;

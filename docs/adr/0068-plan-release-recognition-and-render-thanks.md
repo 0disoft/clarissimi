@@ -148,6 +148,20 @@ The index identifies unqueried PRs and unavailable or partial lookups. Each chec
 part has its own v1 plan with the original scope path. Staging still verifies current
 eligibility and evidence through the existing `--scope` and `--from-plan` flow.
 
+## Pinned baseline and release acknowledgment section
+
+The read-only Action accepts an optional expected SHA-256 alongside the baseline path. It
+compares the original bounded file bytes before decoding or parsing them. A mismatch reports
+an unverified comparison with `baseline_digest_mismatch`. The existing `require-comparable`
+policy rejects the mismatch. The expected value comes from the caller's trusted workflow or
+release process. The Action performs no artifact download and needs no additional permissions.
+
+`release-notes-aggregate --section` adds `acknowledgments.md` alongside `notes.md` and
+`report.json` in the same local output transaction. The section uses the same approved records,
+ordering, Markdown escaping, and public evidence links as the full report. Partial coverage
+is stated without local diagnostics. A section with no approved entries is empty. Existing
+report, snapshot, and date- and PR-scoped note formats retain their contracts.
+
 ## Ownership and compatibility
 
 The CLI owns local scope, planning, and staging orchestration. GitHub owns bounded candidate

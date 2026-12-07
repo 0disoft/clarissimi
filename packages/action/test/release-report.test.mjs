@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { link, mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -400,6 +401,74 @@ test("baseline comparison keeps unverifiable data distinct from approval removal
   assert.equal(comparison.reason, "ledger_unavailable");
   assert.deepEqual(comparison.unverifiedPullRequests, [42, 44]);
   assert.deepEqual(comparison.approvalChanges, []);
+});
+
+test("baseline SHA-256 pins the exact file before the Action compares approvals", async (t) => {
+  const { root, ledger, env } = await checkout(t);
+  const contribution = record(42, "11", "parser-owner", "sample/core");
+  await writeFile(ledger, JSON.stringify(contribution));
+  const reportEnv = { ...env, INPUT_SUMMARY_PATH: "", INPUT_RELEASE_NOTES_PATH: "" };
+  assert.equal((await run({ ...reportEnv, INPUT_RELEASE_SNAPSHOT_PATH: "snapshot.json" })).code, 0);
+  const snapshot = await readFile(join(root, "snapshot.json"), "utf8");
+  const raw = "\uFEFF" + snapshot.replaceAll("\n", "\r\n");
+  const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  const path = join(root, "baseline.json");
+  await writeFile(path, raw);
+  const inputs = {
+    ...reportEnv,
+    INPUT_RELEASE_BASELINE_PATH: "baseline.json",
+    INPUT_RELEASE_BASELINE_SHA256: digest(raw).toUpperCase(),
+    INPUT_RELEASE_BASELINE_POLICY: "require-comparable",
+  };
+  const pinned = await run(inputs);
+  assert.equal(pinned.code, 0, pinned.stderr);
+  assert.equal(JSON.parse(pinned.stdout).releaseComparison.status, "unchanged");
+
+  await writeFile(
+    ledger,
+    JSON.stringify({
+      ...contribution,
+      publicRecognitionText: "Verified parser behavior for this release.",
+    }),
+  );
+  const changed = await run(inputs);
+  assert.equal(changed.code, 0, changed.stderr);
+  assert.equal(
+    JSON.parse(changed.stdout).releaseComparison.approvalChanges[0].recognitionChanged,
+    1,
+  );
+
+  // The JSON data remains equivalent after rewriting its bytes.
+  await writeFile(path, snapshot);
+  const mismatch = await run(inputs);
+  assert.equal(mismatch.code, 6);
+  const comparison = JSON.parse(mismatch.stdout).releaseComparison;
+  assert.equal(comparison.status, "unverified");
+  assert.equal(comparison.reason, "baseline_digest_mismatch");
+  assert.deepEqual(comparison.approvalChanges, []);
+  assert.deepEqual(comparison.unverifiedPullRequests, [42, 44]);
+  const advisory = await run({ ...inputs, INPUT_RELEASE_BASELINE_POLICY: "report" });
+  assert.equal(advisory.code, 0);
+  assert.deepEqual(JSON.parse(advisory.stdout).releaseComparison, comparison);
+  assert.match(
+    await readFile(env.GITHUB_OUTPUT, "utf8"),
+    /^release-comparison-status=unverified$/m,
+  );
+  assert.match(await readFile(env.GITHUB_STEP_SUMMARY, "utf8"), /baseline_digest_mismatch/);
+  assert.doesNotMatch(mismatch.stdout + mismatch.stderr, new RegExp(digest(raw), "i"));
+
+  const malformed = "{PRIVATE_BASELINE_BYTES}";
+  await writeFile(path, malformed);
+  assert.equal(
+    JSON.parse((await run(inputs)).stdout).releaseComparison.reason,
+    "baseline_digest_mismatch",
+  );
+  const badJson = await run({ ...inputs, INPUT_RELEASE_BASELINE_SHA256: digest(malformed) });
+  assert.equal(badJson.code, 6);
+  assert.equal(JSON.parse(badJson.stdout).releaseComparison.reason, "baseline_invalid");
+  assert.doesNotMatch(badJson.stdout + badJson.stderr, /PRIVATE_BASELINE_BYTES/);
+  assert.equal((await run({ ...inputs, INPUT_RELEASE_BASELINE_PATH: "" })).code, 1);
+  assert.equal((await run({ ...inputs, INPUT_RELEASE_BASELINE_SHA256: "not-a-digest" })).code, 1);
 });
 
 async function run(env) {

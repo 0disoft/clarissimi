@@ -158,11 +158,11 @@ function collectReleaseNotes<MergeDate extends string | null>(
   } as const;
 }
 
-export function renderReleaseNotesMarkdown(
-  document:
-    | ReturnType<typeof buildReleaseNotesDocument>
-    | ReturnType<typeof buildScopedReleaseNotesDocument>,
-): string {
+type ReleaseNotesDocument =
+  | ReturnType<typeof buildReleaseNotesDocument>
+  | ReturnType<typeof buildScopedReleaseNotesDocument>;
+
+export function renderReleaseNotesMarkdown(document: ReleaseNotesDocument): string {
   const lines = ["# Release acknowledgments", ""];
   if ("selection" in document) {
     const prs = document.selection.flatMap(({ repository, pullRequests }) =>
@@ -182,8 +182,33 @@ export function renderReleaseNotesMarkdown(
         : "No approved recognition in this period.",
       "",
     );
-  for (const { contributionType, entries } of document.groups) {
-    lines.push(`## ${escapeMarkdown(contributionType)}`, "");
+  renderAcknowledgmentGroups(lines, document.groups, "##");
+  if (document.undated.length > 0) {
+    lines.push("## Records without a merge date", "", "Omitted from the selected period:", "");
+    for (const entry of document.undated) lines.push(`- ${renderIdentity(entry)}`);
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+export function renderReleaseAcknowledgmentsSection(
+  document: Pick<ReleaseNotesDocument, "groups">,
+  coverage: "complete" | "partial",
+): string {
+  if (document.groups.length === 0) return "";
+  const lines = ["## Release acknowledgments", ""];
+  if (coverage === "partial") lines.push("> Release recognition coverage is partial.", "");
+  renderAcknowledgmentGroups(lines, document.groups, "###");
+  return lines.join("\n");
+}
+
+function renderAcknowledgmentGroups(
+  lines: string[],
+  groups: ReleaseNotesDocument["groups"],
+  heading: "##" | "###",
+): void {
+  for (const { contributionType, entries } of groups) {
+    lines.push(`${heading} ${escapeMarkdown(contributionType)}`, "");
     for (const entry of entries) {
       const links = entry.evidenceLinks.map(
         (url, index) =>
@@ -195,12 +220,6 @@ export function renderReleaseNotesMarkdown(
     }
     lines.push("");
   }
-  if (document.undated.length > 0) {
-    lines.push("## Records without a merge date", "", "Omitted from the selected period:", "");
-    for (const entry of document.undated) lines.push(`- ${renderIdentity(entry)}`);
-    lines.push("");
-  }
-  return lines.join("\n");
 }
 
 function compareIdentity(left: ReleaseNoteIdentity, right: ReleaseNoteIdentity): number {

@@ -2140,6 +2140,7 @@ test("release readiness rejects Action manifest input default drift and secret i
 
 test("release readiness rejects Action manifest env and command drift", () => {
   const text = createActionManifestText()
+    .replace("INPUT_RELEASE_BASELINE_SHA256: ${{ inputs.release-baseline-sha256 }}", "")
     .replace(
       "CLARISSIMI_PROVIDER_TOKEN: ${{ inputs.mode != 'release-report' && env.CLARISSIMI_PROVIDER_TOKEN || '' }}",
       "CLARISSIMI_PROVIDER_TOKEN: ${{ inputs.provider-token }}",
@@ -2150,6 +2151,7 @@ test("release readiness rejects Action manifest env and command drift", () => {
     );
 
   assert.deepEqual(validateActionManifestContract(text), [
+    "action.yml must include env mapping INPUT_RELEASE_BASELINE_SHA256: ${{ inputs.release-baseline-sha256 }}.",
     "action.yml must include env mapping CLARISSIMI_PROVIDER_TOKEN: ${{ inputs.mode != 'release-report' && env.CLARISSIMI_PROVIDER_TOKEN || '' }}.",
     'action.yml must run node "$GITHUB_ACTION_PATH/action-dist/index.js".',
     'action.yml must not run node "$GITHUB_ACTION_PATH/packages/action/dist/bin/clarissimi-action.js".',
@@ -3789,6 +3791,8 @@ function createActionManifestText() {
     "    required: false",
     "  release-notes-path:",
     "    required: false",
+    "  release-baseline-sha256:",
+    "    required: false",
     "  provider:",
     "    required: false",
     "  provider-model:",
@@ -3884,6 +3888,7 @@ function createActionManifestText() {
     "        INPUT_SUMMARY_PATH: ${{ inputs.summary-path }}",
     "        INPUT_RELEASE_SCOPE_PATH: ${{ inputs.release-scope-path }}",
     "        INPUT_RELEASE_NOTES_PATH: ${{ inputs.release-notes-path }}",
+    "        INPUT_RELEASE_BASELINE_SHA256: ${{ inputs.release-baseline-sha256 }}",
     "        INPUT_PROVIDER: ${{ inputs.provider }}",
     "        INPUT_PROVIDER_MODEL: ${{ inputs.provider-model }}",
     "        INPUT_PROVIDER_ENDPOINT: ${{ inputs.provider-endpoint }}",

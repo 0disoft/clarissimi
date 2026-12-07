@@ -96,6 +96,40 @@ test("aggregate reports union confirmed parts and distinguish unknown ledger and
     ledger,
   );
   assert.deepEqual((await readdir(join(cwd, "aggregate"))).sort(), ["notes.md", "report.json"]);
+  assert.equal(result.value.sectionPath, undefined);
+  const withSection = await run(cwd, [
+    "release-notes-aggregate",
+    "--confirmed",
+    core,
+    "--confirmed",
+    overlap,
+    "--confirmed",
+    docs,
+    "--confirmed",
+    other,
+    "--out-dir",
+    "with-section",
+    "--section",
+  ]);
+  assert.equal(withSection.code, 0);
+  assert.equal(
+    await readFile(withSection.value.reportPath, "utf8"),
+    await readFile(result.value.reportPath, "utf8"),
+  );
+  assert.equal(await readFile(withSection.value.notesPath, "utf8"), notes);
+  const section = await readFile(withSection.value.sectionPath, "utf8");
+  assert.match(
+    section,
+    /^## Release acknowledgments\n\n> Release recognition coverage is partial\.\n\n### test\n/,
+  );
+  const bullets = (markdown) =>
+    markdown.split("\n").filter((line) => line.includes("[Evidence 1]"));
+  assert.equal(bullets(section).length, 3);
+  assert.deepEqual(bullets(section), bullets(notes));
+  assert.doesNotMatch(
+    section,
+    /Selected pull requests|sample\/docs|sample\/other|missing ledger|uninspected/,
+  );
 });
 
 test("aggregate verifies hashes, rejects checkout conflicts, and does not replace outputs", async (t) => {
@@ -137,6 +171,7 @@ test("aggregate preserves an empty confirmation as valid coverage without readin
     empty,
     "--out-dir",
     "result",
+    "--section",
   ]);
   assert.equal(result.code, 0);
   assert.equal(result.value.status, "complete");
@@ -144,6 +179,7 @@ test("aggregate preserves an empty confirmation as valid coverage without readin
   assert.deepEqual(report.repositories, []);
   assert.equal(report.confirmations[0].repository, "sample/docs");
   assert.match(await readFile(result.value.notesPath, "utf8"), /No pull requests were selected/);
+  assert.equal(await readFile(result.value.sectionPath, "utf8"), "");
 });
 
 test("confirmed candidate planning deduplicates bounded lookups and saves stageable scoped v1 plans", async (t) => {

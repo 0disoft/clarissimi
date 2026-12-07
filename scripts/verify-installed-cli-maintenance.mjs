@@ -390,6 +390,7 @@ async function verifyInstalledScopeConfirmation({
     confirmed.confirmationPath,
     "--out-dir",
     join(cwd, "aggregate-release-report"),
+    "--section",
   ]);
   assert.equal(aggregate.status, "complete");
   assert.equal(aggregate.included, 2);
@@ -397,6 +398,10 @@ async function verifyInstalledScopeConfirmation({
   assert.equal(report.schemaVersion, "clarissimi.release-recognition-report/v1");
   assert.deepEqual(report.repositories[0].pullRequests, [42]);
   assert.match(await readFile(aggregate.notesPath, "utf8"), /Coverage: \*\*complete\*\*/);
+  const section = await readFile(aggregate.sectionPath, "utf8");
+  assert.match(section, /^## Release acknowledgments\n/);
+  assert.equal(section.match(/\[Evidence 1\]/g)?.length, 2);
+  assert.doesNotMatch(section, /Coverage|Selected pull requests/);
   const diff = await invoke(
     "release-report-diff",
     ["--baseline", aggregate.reportPath, "--current", aggregate.reportPath],

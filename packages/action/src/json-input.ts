@@ -7,9 +7,12 @@ export async function readActionJsonFile(
   path: string,
   maxBytes = MAX_ACTION_JSON_BYTES,
 ): Promise<unknown> {
-  const text = await readActionInputText(path, maxBytes);
+  return parseActionJson(await readActionInputBytes(path, maxBytes));
+}
+
+export function parseActionJson(bytes: Buffer): unknown {
   try {
-    return JSON.parse(text.replace(/^\uFEFF/, "")) as unknown;
+    return JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/, "")) as unknown;
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     // V8 can include input excerpts. Retain only its numeric location suffix.
@@ -19,10 +22,10 @@ export async function readActionJsonFile(
   }
 }
 
-export async function readActionInputText(
+export async function readActionInputBytes(
   path: string,
   maxBytes = MAX_ACTION_JSON_BYTES,
-): Promise<string> {
+): Promise<Buffer> {
   const { file, size } = await openActionInputFile(path, maxBytes);
   try {
     // Read at most the checked size plus one byte so growth cannot bypass the bound.
@@ -30,7 +33,7 @@ export async function readActionInputText(
     let offset = 0;
     while (offset < buffer.length) {
       const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
-      if (bytesRead === 0) return buffer.toString("utf8", 0, offset);
+      if (bytesRead === 0) return buffer.subarray(0, offset);
       offset += bytesRead;
     }
     throw new Error("Action JSON input grew while being read.");

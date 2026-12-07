@@ -152,7 +152,7 @@ unresolved or the comparison was incomplete. If there are no selected PRs, only 
 is written. Pass the generated scope parts to existing commands.
 
 `release-notes-aggregate --confirmed <confirmed.json> [--confirmed <confirmed.json> ...]
---out-dir <new-directory>` combines up to 25 confirmation manifests and at most 1,000 distinct
+--out-dir <new-directory> [--section]` combines up to 25 confirmation manifests and at most 1,000 distinct
 repository/PR selections. Each manifest and adjacent scope part is a regular UTF-8 JSON file
 of at most 256 KiB. The CLI verifies each part's canonical hash and repository/PR selection and
 rejects conflicting checkout mappings. Relative paths resolve from each scope part. Use local
@@ -165,6 +165,10 @@ status, per-PR approval digests, and acknowledgment groups. The report is limite
 An unavailable ledger produces unknown recognition for its selected PRs and does not discard
 other repositories' results. Unresolved or uninspected commits leave coverage partial. A verified
 empty selection remains reportable. An invalid manifest or altered part fails before writing.
+
+`--section` also saves `acknowledgments.md` in the same directory. This insertable Markdown uses
+the full report's approved wording and evidence links. It leaves out the scope and local ledger
+diagnostics, labels partial coverage, and is empty when there are no approved entries.
 
 `release-report-diff --baseline <report.json> --current <report.json> [--json]` reads two
 trusted `clarissimi.release-recognition-report/v1` files. Each input must be a regular UTF-8

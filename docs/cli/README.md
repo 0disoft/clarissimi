@@ -167,7 +167,7 @@ The command verifies the saved scope hashes and writes `notes.md` and `report.js
 unknown recognition for unreadable ledgers and keeps uninspected or unresolved commits visible.
 The report can serve as a release-report Action baseline for its selected repository.
 
-Compare two saved aggregate reports or Action snapshots before running the workflow again:
+Compare two saved aggregate reports or Action snapshots before running the workflow again.
 
 ```sh
 clarissimi release-report-diff --baseline previous/report.json --current release-report/report.json
@@ -176,6 +176,40 @@ clarissimi release-report-diff --baseline previous/report.json --current release
 
 The comparison is local. It shows changes to the selected repositories and PRs, approval
 changes on shared PRs, and follow-up steps when a ledger or tag comparison is incomplete.
+
+### Add approved acknowledgments to a release draft
+
+Generate the insertable section and compare the report with your trusted baseline in the same run.
+Review any changed approvals and coverage gaps before handing off `acknowledgments.md`.
+
+```sh
+clarissimi release-notes-aggregate --confirmed confirmed/confirmed.json --out-dir release-report --section
+clarissimi release-report-diff --baseline previous/report.json --current release-report/report.json
+```
+
+For a new GitHub draft with automatically generated release notes, set `RELEASE_TAG` to an
+existing tag.
+
+```sh
+gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes \
+  --notes "$(cat release-report/acknowledgments.md)"
+```
+
+To prepare a combined draft in CI, pass the existing Release Drafter step's `body` output
+through an environment variable. This example assumes the step identifier is `draft`.
+Review `draft-with-acknowledgments.md` before replacing the existing draft description.
+
+```yaml
+- name: Prepare release draft text
+  shell: bash
+  env:
+    DRAFT_BODY: ${{ steps.draft.outputs.body }}
+  run: |
+    { printf '%s\n\n' "$DRAFT_BODY"; cat release-report/acknowledgments.md; } > draft-with-acknowledgments.md
+```
+
+These examples use [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create)
+and [Release Drafter's draft workflow](https://github.com/release-drafter/release-drafter/blob/main/README.md).
 
 Create a scope JSON file with the local checkout and GitHub name for each repository. Relative
 paths start at the scope file. List merged PRs for planning or PR-scoped acknowledgments.

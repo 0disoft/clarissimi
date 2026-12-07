@@ -87,7 +87,11 @@ planning and acknowledgment commands.
 Maintainers may combine confirmed scope parts across releases and checkouts into one
 acknowledgment report. It includes repository-level ledger status and confirmation coverage.
 The read-only Action may compare its selected repository with an earlier report and optionally
-require that the same selection can be verified.
+require that the same selection can be verified. Maintainers may supply the expected SHA-256
+of the baseline file from a trusted source before comparison.
+
+An aggregate report can include a Markdown section for a draft release or changelog. It uses
+the same approved public wording and evidence links as the acknowledgment report.
 
 Maintainers may compare two saved release reports locally. The comparison distinguishes selected
 repository and PR changes, changes to approved recognition, and gaps in ledger or commit coverage.

@@ -113,6 +113,9 @@ appear under `undated` and are omitted from the acknowledgment groups.
 `0` when saved. Invalid, altered, or conflicting inputs exit `1`, and output I/O failures
 exit `7`.
 
+When `release-notes-aggregate --section` is requested, the result also includes `sectionPath`.
+The regular Markdown and JSON artifacts and the aggregate exit behavior remain the same.
+
 `release-report-diff --json` emits `clarissimi.release-report-diff/v1` with `status` and
 `repositories` in name order. Each repository includes baseline and current ledger status,
 confirmation coverage, and a `comparison` with PR changes and approval counts. A null ledger

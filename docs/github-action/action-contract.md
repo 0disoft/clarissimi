@@ -171,6 +171,11 @@ repository and PR set and classifies record additions and removals, public wordi
 contribution-type changes, and public evidence changes on shared PRs. Account logins,
 evidence ordering, and records outside the shared scope do not affect the approval comparison.
 
+`INPUT_RELEASE_BASELINE_SHA256` accepts an optional 64-digit hexadecimal file digest from a trusted
+source and requires a baseline path. The Action hashes the same bounded raw bytes it then parses.
+An invalid digest input exits `1`. A byte mismatch yields `unverified` with reason
+`baseline_digest_mismatch` and no approval changes. File and report scope digests are separate.
+
 The default `INPUT_RELEASE_BASELINE_POLICY=report` treats comparison findings as informational.
 `require-comparable` requires a baseline path and exits `6` if the snapshot or same PR scope
 cannot be verified. Verified changes still exit `0`. The current ledger retains its existing

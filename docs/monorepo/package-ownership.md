@@ -111,6 +111,8 @@ coverage metadata and the CLI owns reading and presenting the two saved reports.
 The CLI shares confirmation and scope loading between aggregate reports and confirmed planning.
 Renderers own streaming ledger row validation and PR projection. The CLI and Action supply file
 streams using their respective path and size policies.
+The Action checks optional baseline file digests on the bytes it parses. Renderers share the
+public acknowledgment wording and evidence rendering for full and insertable Markdown.
 
 | Distribution                  | Status    | Owns                                                                                | Must Not Own                                                               |
 | ----------------------------- | --------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |

@@ -33,6 +33,7 @@ export {
   buildReleaseNotesDocument,
   buildScopedReleaseNotesDocument,
   buildScopedReleaseNotesFromRecords,
+  renderReleaseAcknowledgmentsSection,
   renderReleaseNotesMarkdown,
 } from "./release-notes.js";
 export * from "./release-report.js";

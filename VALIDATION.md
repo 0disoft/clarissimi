@@ -1,5 +1,32 @@
 # Validation
 
+## 2026-12-07 v1.17.0 pinned baselines and insertable release acknowledgments
+
+The Action accepted a baseline with a BOM and CRLF when the supplied digest matched its
+original bytes. Rewriting line endings preserved the parsed JSON but failed the required
+baseline policy with `baseline_digest_mismatch`. Report policy kept the finding informational.
+With a verified baseline, an approved wording change still produced a successful comparison.
+Malformed input, missing paths, and digest errors retained distinct diagnostics.
+
+Aggregate report fixtures retained exact approved bullets and evidence links in the optional
+section. Partial coverage was labeled without local diagnostics, and zero approved records
+produced an empty section. The default aggregate still wrote exactly two files.
+The installed CLI exercised the complete-coverage section.
+
+A v1.16.0 comparison probe matched six date/PR CLI Markdown and JSON runs, four bundled
+Action runs, the aggregate artifacts, and the single-scope plan byte for byte. A v1.16.0
+aggregate report served as a pinned baseline for the candidate. Adding the insertable
+section left the aggregate artifacts byte-identical, and the section appended to a local
+draft body without altering its existing text.
+The documented workflow snippets passed Action lint, and the documented shell step preserved
+the draft body when it appended the section.
+
+Windows `check` passed 1,208 tests with zero failures and four POSIX permission skips. Ubuntu WSL
+`check` passed 1,209 tests with zero failures and one skip for unavailable PowerShell. The installed
+CLI package passed on both. Lint, format, docs, smoke, migration checks, Action bundle freshness,
+and the WSL release readiness checks passed. Hosted workflow execution, live GitHub release
+operations, macOS, and publication were outside this run.
+
 ## 2026-12-07 v1.16.0 scoped ledger reads and confirmed planning
 
 PR-scoped release notes, aggregate reports, and Action snapshots validate the full ledger while

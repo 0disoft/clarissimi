@@ -55,7 +55,11 @@ export function buildReleaseReportRepository(
   };
 }
 
-type BaselineIssue = "baseline_unavailable" | "baseline_invalid" | "repository_not_reported";
+type BaselineIssue =
+  | "baseline_unavailable"
+  | "baseline_invalid"
+  | "baseline_digest_mismatch"
+  | "repository_not_reported";
 export type ReleaseReportBaseline =
   | { readonly repository: ReleaseReportRepository }
   | { readonly issue: BaselineIssue };

@@ -67,6 +67,9 @@ inputs:
   release-baseline-path:
     description: Optional workspace-relative release recognition report JSON to compare.
     required: false
+  release-baseline-sha256:
+    description: Optional expected SHA-256 of the baseline JSON file bytes.
+    required: false
   release-baseline-policy:
     description: Use report for informational comparison, or require-comparable to require the same verifiable PR scope.
     required: false
@@ -213,6 +216,7 @@ runs:
         INPUT_RELEASE_NOTES_PATH: ${{ inputs.release-notes-path }}
         INPUT_RELEASE_SNAPSHOT_PATH: ${{ inputs.release-snapshot-path }}
         INPUT_RELEASE_BASELINE_PATH: ${{ inputs.release-baseline-path }}
+        INPUT_RELEASE_BASELINE_SHA256: ${{ inputs.release-baseline-sha256 }}
         INPUT_RELEASE_BASELINE_POLICY: ${{ inputs.release-baseline-policy }}
         INPUT_PROVIDER: ${{ inputs.provider }}
         INPUT_PROVIDER_MODEL: ${{ inputs.provider-model }}

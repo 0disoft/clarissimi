@@ -6,6 +6,7 @@ import {
   buildReleaseReportRepository,
   buildScopedReleaseNotesFromRecords,
   renderPrettyJson,
+  renderReleaseAcknowledgmentsSection,
   renderReleaseNotesMarkdown,
   type PublicContributionRecord,
 } from "@clarissimi/renderers";
@@ -16,7 +17,13 @@ import {
   type ReleaseReportLedgerStatus,
 } from "@clarissimi/schemas";
 
-import { CliUsageError, getRepeatedStringFlag, getStringFlag, type ParsedArgs } from "./args.js";
+import {
+  CliUsageError,
+  getBooleanFlag,
+  getRepeatedStringFlag,
+  getStringFlag,
+  type ParsedArgs,
+} from "./args.js";
 import { readConfirmedSelection } from "./confirmed-release-scope.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import type { CliIo } from "./io.js";
@@ -88,10 +95,16 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
           );
     const reportPath = join(directory, "report.json");
     const notesPath = join(directory, "notes.md");
+    const sectionPath = getBooleanFlag(args, "section")
+      ? join(directory, "acknowledgments.md")
+      : undefined;
     await writeNewReleaseDirectory(
       directory,
       [
         { path: notesPath, value: markdown },
+        ...(sectionPath === undefined
+          ? []
+          : [{ path: sectionPath, value: renderReleaseAcknowledgmentsSection(notes, status) }]),
         { path: reportPath, value: report },
       ],
       reportPath,
@@ -106,6 +119,7 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
         status,
         reportPath,
         notesPath,
+        ...(sectionPath === undefined ? {} : { sectionPath }),
         included,
         unverifiedRepositories: unavailable.map(({ repository }) => repository),
         partialConfirmations: partialConfirmations.length,
@@ -113,6 +127,7 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
       },
       [
         `Coverage: ${status}. Approved records: ${included}. Unverified repositories: ${unavailable.length}.`,
+        ...(sectionPath === undefined ? [] : [`Saved insertable acknowledgments: ${sectionPath}`]),
       ],
     );
     return CLI_EXIT_CODES.success;

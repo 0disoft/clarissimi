@@ -1,13 +1,22 @@
 import {
   MAX_RELEASE_REVIEW_ASSOCIATIONS,
   MAX_RELEASE_REVIEW_COMMITS,
+  MAX_RELEASE_COMPARE_PAGES,
+  RELEASE_ASSOCIATION_CONCURRENCY,
+  RELEASE_COMPARE_PAGE_SIZE,
+  appendReleaseComparisonPage,
   type ReleaseComparisonStatus,
-  type ReleaseReviewCommitStatus,
+  type ReleaseRangePage,
+  type ReleaseRangeReadStep,
+  type ReleaseReviewCommit,
+  type ReleaseScopeProgressState,
 } from "@clarissimi/schemas";
 
-export const RELEASE_COMPARE_PAGE_SIZE = 25;
-const MAX_COMPARE_PAGES = MAX_RELEASE_REVIEW_COMMITS / RELEASE_COMPARE_PAGE_SIZE;
+export { RELEASE_COMPARE_PAGE_SIZE };
 export const RELEASE_ASSOCIATION_LIMIT = MAX_RELEASE_REVIEW_ASSOCIATIONS;
+export const MAX_TAG_OBJECTS = 4;
+export const RELEASE_REQUEST_LIMIT =
+  2 * (1 + MAX_TAG_OBJECTS) + MAX_RELEASE_COMPARE_PAGES + MAX_RELEASE_REVIEW_COMMITS;
 
 export interface GitHubReleaseClient {
   resolveTag(repository: string, tag: string): Promise<string>;
@@ -35,7 +44,31 @@ export interface GitHubReleaseClient {
   }>;
 }
 
-export class GitHubReleaseRangeError extends Error {}
+export class GitHubReleaseRangeError extends Error {
+  constructor(
+    message: string,
+    readonly code: "not_ancestor" | "incomplete_response" | "tags_moved" = "incomplete_response",
+  ) {
+    super(message);
+  }
+}
+
+export type ReleaseRangeReadFailure = {
+  readonly step: ReleaseRangeReadStep;
+  readonly error: unknown;
+};
+
+interface ReleaseRangeOptions {
+  readonly parallelAssociations?: boolean;
+  readonly checkpoint?: {
+    readonly state: ReleaseScopeProgressState;
+    readonly usePinnedTags: boolean;
+    saveTag(endpoint: "base" | "head", sha: string): Promise<void>;
+    savePage(page: ReleaseRangePage): Promise<void>;
+    saveAssociation(association: ReleaseReviewCommit): Promise<void>;
+    saveFailures(failures: readonly ReleaseRangeReadFailure[]): Promise<void>;
+  };
+}
 
 export function isGitHubTagName(value: unknown): value is string {
   return (
@@ -61,62 +94,145 @@ export async function collectGitHubReleaseRange(
   repository: string,
   fromTag: string,
   toTag: string,
+  options: ReleaseRangeOptions = {},
 ) {
-  const base = await client.resolveTag(repository, fromTag);
-  const head = fromTag === toTag ? base : await client.resolveTag(repository, toTag);
-  const compared = new Set<string>();
-  let total = 0;
-  let coverage: ReleaseComparisonStatus = "complete";
-  if (base !== head) {
-    for (let page = 1; page <= MAX_COMPARE_PAGES; page += 1) {
-      const result = await client.compareCommits(repository, base, head, page);
-      if (result.status !== "ahead" || result.mergeBase !== base)
-        throw new GitHubReleaseRangeError("The older tag must be an ancestor of the newer tag.");
-      if (page === 1) total = result.total;
-      for (const sha of result.commits) compared.add(sha);
-      if (
-        total !== result.total ||
-        result.commits.length !==
-          Math.min(RELEASE_COMPARE_PAGE_SIZE, total - (page - 1) * RELEASE_COMPARE_PAGE_SIZE) ||
-        compared.size !== (page - 1) * RELEASE_COMPARE_PAGE_SIZE + result.commits.length ||
-        compared.has(base)
-      ) {
-        throw new GitHubReleaseRangeError("GitHub returned inconsistent commit comparison pages.");
-      }
-      if (compared.size === total) {
-        if (total === 0 || !compared.has(head)) coverage = "comparison_incomplete";
-        break;
-      }
-      if (page === MAX_COMPARE_PAGES) coverage = "commit_limit";
+  const { checkpoint } = options;
+  const failures: ReleaseRangeReadFailure[] = [];
+  async function read<T>(step: ReleaseRangeReadStep, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      failures.push({ step, error });
+      throw error;
     }
+  }
+  async function resolveTag(endpoint: "base" | "head", tag: string) {
+    const saved = checkpoint?.state[endpoint] ?? null;
+    if (checkpoint?.usePinnedTags && saved !== null) return saved;
+    const sha = await read({ kind: "tag", endpoint }, async () => {
+      const live = await client.resolveTag(repository, tag);
+      if (saved !== null && live !== saved)
+        throw new GitHubReleaseRangeError(
+          "A release tag moved. Use --resume --use-pinned-tags to keep the saved range, or choose a new progress file.",
+          "tags_moved",
+        );
+      return live;
+    });
+    if (saved === null) await checkpoint?.saveTag(endpoint, sha);
+    return sha;
   }
 
-  const pullRequests = new Set<number>();
-  const commits = [];
-  for (const sha of compared) {
-    const { pulls, truncated } = await client.listAssociatedPullRequests(repository, sha);
-    const merged = pulls.filter(
-      (pull) => pull.repository === repository && pull.mergeCommit !== null,
-    );
-    const candidates = [...new Set(merged.map(({ number }) => number))].sort((a, b) => a - b);
-    const matched = merged[0];
-    let status: ReleaseReviewCommitStatus;
-    if (truncated) status = "association_limit";
-    else if (matched === undefined) status = "unmatched";
-    else if (merged.length > 1) status = "ambiguous";
-    else if (!compared.has(matched.mergeCommit!)) status = "merge_commit_not_observed";
-    else {
-      status = "matched";
-      pullRequests.add(matched.number);
+  try {
+    const base = await resolveTag("base", fromTag);
+    const head = fromTag === toTag ? base : await resolveTag("head", toTag);
+    const compared = new Set<string>();
+    let total = 0;
+    let coverage: ReleaseComparisonStatus = "complete";
+    if (base !== head) {
+      for (let page = 1; page <= MAX_RELEASE_COMPARE_PAGES; page += 1) {
+        const acceptPage = (result: ReleaseRangePage) => {
+          if (page === 1) total = result.total;
+          if (!appendReleaseComparisonPage(compared, base, page, total, result))
+            throw new GitHubReleaseRangeError(
+              "GitHub returned inconsistent commit comparison pages.",
+            );
+        };
+        const saved = checkpoint?.state.pages[page - 1];
+        if (saved !== undefined) {
+          acceptPage(saved);
+        } else {
+          const received = await read({ kind: "comparison", page }, async () => {
+            const result = await client.compareCommits(repository, base, head, page);
+            if (result.status !== "ahead" || result.mergeBase !== base)
+              throw new GitHubReleaseRangeError(
+                "The older tag must be an ancestor of the newer tag.",
+                "not_ancestor",
+              );
+            const normalized = { total: result.total, commits: result.commits };
+            acceptPage(normalized);
+            return normalized;
+          });
+          await checkpoint?.savePage(received);
+        }
+        if (compared.size === total) {
+          if (total === 0 || !compared.has(head)) coverage = "comparison_incomplete";
+          break;
+        }
+        if (page === MAX_RELEASE_COMPARE_PAGES) coverage = "commit_limit";
+      }
     }
-    commits.push({ sha, status, candidates });
+
+    const associations = new Map(checkpoint?.state.associations.map((entry) => [entry.sha, entry]));
+    const pending = [...compared].filter((sha) => !associations.has(sha));
+    await collectAssociations(
+      pending,
+      options.parallelAssociations ? RELEASE_ASSOCIATION_CONCURRENCY : 1,
+      () => failures.length > 0,
+      async (sha) => {
+        const result = await read({ kind: "association", commit: sha }, () =>
+          client.listAssociatedPullRequests(repository, sha),
+        );
+        const entry = summarizeAssociation(sha, result, repository, compared);
+        await checkpoint?.saveAssociation(entry);
+        associations.set(sha, entry);
+      },
+    );
+    const commits = [...compared].map((sha) => associations.get(sha)!);
+    const pullRequests = new Set(
+      commits.flatMap(({ status, candidates }) => (status === "matched" ? candidates : [])),
+    );
+    if (checkpoint?.state.lastFailures.length) await checkpoint.saveFailures([]);
+    return {
+      repository,
+      base: { tag: fromTag, sha: base },
+      head: { tag: toTag, sha: head },
+      comparison: { total, inspected: compared.size, coverage },
+      commits,
+      pullRequests: [...pullRequests].sort((a, b) => a - b),
+    };
+  } catch (error) {
+    if (failures.length > 0) await checkpoint?.saveFailures(failures);
+    throw error;
   }
-  return {
-    repository,
-    base: { tag: fromTag, sha: base },
-    head: { tag: toTag, sha: head },
-    comparison: { total, inspected: compared.size, coverage },
-    commits,
-    pullRequests: [...pullRequests].sort((a, b) => a - b),
+}
+
+async function collectAssociations(
+  pending: readonly string[],
+  concurrency: number,
+  readFailed: () => boolean,
+  collect: (sha: string) => Promise<void>,
+) {
+  let next = 0;
+  let failure: { error: unknown } | undefined;
+  const worker = async () => {
+    while (failure === undefined && !readFailed() && next < pending.length) {
+      const sha = pending[next++]!;
+      try {
+        await collect(sha);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
   };
+  await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, worker));
+  if (failure !== undefined) throw failure.error;
+}
+
+function summarizeAssociation(
+  sha: string,
+  { pulls, truncated }: Awaited<ReturnType<GitHubReleaseClient["listAssociatedPullRequests"]>>,
+  repository: string,
+  compared: ReadonlySet<string>,
+): ReleaseReviewCommit {
+  const merged = pulls.filter(
+    (pull) => pull.repository === repository && pull.mergeCommit !== null,
+  );
+  const candidates = [...new Set(merged.map(({ number }) => number))].sort((a, b) => a - b);
+  const matched = merged[0];
+  if (truncated) return { sha, status: "association_limit", candidates };
+  if (matched === undefined) return { sha, status: "unmatched", candidates };
+  if (merged.length > 1) return { sha, status: "ambiguous", candidates };
+  if (!compared.has(matched.mergeCommit!))
+    return { sha, status: "merge_commit_not_observed", candidates };
+  return { sha, status: "matched", candidates };
 }

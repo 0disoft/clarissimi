@@ -1,5 +1,38 @@
 # Validation
 
+## 2026-12-07 v1.13.0 resumable tag collection
+
+Tag collection now checks comparison pages in order and runs up to three independent association
+reads under a shared GitHub request budget. Tests covered the 100-commit and 20-association bounds,
+out-of-order responses, the 114-GET budget including retries, and stopping new reads on rate
+limits while saving in-flight successes. Incomplete pages, malformed associations, timeouts,
+and moved tags retained distinct journal failure entries. Invalid, mismatched, linked, and
+protected progress paths were rejected before any GitHub reads.
+
+An actual process was killed after one association was checkpointed on Windows and Ubuntu WSL.
+After verifying the owner had exited and removing its leftover lock, pinned resume read exactly
+the seven remaining commits, with zero tag, comparison, or repeated association requests.
+An interrupted second comparison page was re-requested without fetching the saved first page.
+
+In a 100-commit Ubuntu WSL fixture with 10–16 ms of simulated delay per association, v1.12.0 and
+v1.13.0 each used 106 GETs and produced byte-identical stdout, review JSON, and all v1 scope
+parts. Across 20 measured single-pass runs per version, median time went from 1,410 to 493 ms
+and p95 from 1,756 to 587 ms. The fixture measured single-pass execution with progress disabled.
+It does not estimate live GitHub latency or checkpoint write overhead.
+
+Windows `check` passed 1,197 tests with no failures and skipped four POSIX permission tests
+that passed on WSL. Ubuntu WSL `check` passed 1,198 tests with no failures and skipped the PowerShell completion
+test because `pwsh` was unavailable. All 53 focused Ubuntu WSL tests passed. Installed CLI
+package verification passed on both platforms. Windows passed lint, format, docs, smoke,
+migration compatibility, and Action bundle freshness checks. Ubuntu WSL release readiness
+passed its static gates, including workflow lint, Action bundle freshness, and secret scanning.
+
+The product specification and ADR 0068 describe the optional collection progress contract.
+The release review, v1 scope, release staging progress, recognition progress, and Action
+contracts keep their existing formats. DB, dependencies, workflow runners, and repository
+hygiene policies keep their prior configuration. Live GitHub and provider reads, hosted CI,
+macOS, and publication were outside this run.
+
 ## 2026-12-07 v1.12.0 reviewed release scopes
 
 Confirmation tests bound an existing report to the SHA-256 of its original bytes. They covered

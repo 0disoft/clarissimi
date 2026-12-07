@@ -1420,9 +1420,13 @@ function isRecord2(value) {
 // packages/schemas/dist/release-scope-review.js
 var MAX_RELEASE_REVIEW_COMMITS = 100;
 
-// packages/github/dist/release-range.js
+// packages/schemas/dist/release-scope-progress.js
 var RELEASE_COMPARE_PAGE_SIZE = 25;
-var MAX_COMPARE_PAGES = MAX_RELEASE_REVIEW_COMMITS / RELEASE_COMPARE_PAGE_SIZE;
+var MAX_RELEASE_COMPARE_PAGES = MAX_RELEASE_REVIEW_COMMITS / RELEASE_COMPARE_PAGE_SIZE;
+
+// packages/github/dist/release-range.js
+var MAX_TAG_OBJECTS = 4;
+var RELEASE_REQUEST_LIMIT = 2 * (1 + MAX_TAG_OBJECTS) + MAX_RELEASE_COMPARE_PAGES + MAX_RELEASE_REVIEW_COMMITS;
 
 // packages/github/dist/api-client.js
 var DEFAULT_GITHUB_API_URL = "https://api.github.com";

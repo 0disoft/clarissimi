@@ -10,8 +10,10 @@ import type {
 } from "./live.js";
 import { isGitHubRepository } from "@clarissimi/schemas";
 import {
+  MAX_TAG_OBJECTS,
   RELEASE_ASSOCIATION_LIMIT,
   RELEASE_COMPARE_PAGE_SIZE,
+  RELEASE_REQUEST_LIMIT,
   isGitHubTagName,
   type GitHubReleaseClient,
 } from "./release-range.js";
@@ -159,7 +161,20 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
 export function createGitHubReleaseClient(
   options: GitHubApiClientOptions = {},
 ): GitHubReleaseClient {
-  const { apiUrl, request } = createReadTransport(options);
+  const fetchImpl = options.fetch ?? fetch;
+  let requestsRemaining = RELEASE_REQUEST_LIMIT;
+  const { apiUrl, request } = createReadTransport({
+    ...options,
+    async fetch(input, init) {
+      if (requestsRemaining === 0)
+        throw new GitHubApiClientError(
+          "request_failed",
+          "GitHub release request budget exhausted.",
+        );
+      requestsRemaining -= 1;
+      return fetchImpl(input, init);
+    },
+  });
   const repoUrl = (repository: string) => {
     if (!isGitHubRepository(repository))
       throw new GitHubApiClientError("invalid_options", "Use a GitHub owner/name repository.");
@@ -175,11 +190,11 @@ export function createGitHubReleaseClient(
       assertRecord(response, "tag reference");
       if (response.ref !== `refs/tags/${tag}`)
         throw releaseResponseError("GitHub did not return the exact requested tag ref.");
-      for (let depth = 0; depth <= 4; depth += 1) {
+      for (let depth = 0; depth <= MAX_TAG_OBJECTS; depth += 1) {
         assertRecord(response.object, "tag target");
         const sha = releaseCommitSha(response.object.sha);
         if (response.object.type === "commit") return sha;
-        if (response.object.type !== "tag" || depth === 4)
+        if (response.object.type !== "tag" || depth === MAX_TAG_OBJECTS)
           throw releaseResponseError(
             "GitHub tag must resolve to a commit within four tag objects.",
           );

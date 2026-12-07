@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
+
+import { GitHubApiClientError } from "@clarissimi/github";
 
 import { runCli } from "../dist/index.js";
 
@@ -125,6 +128,246 @@ test("identical tags resolve only once and emit a complete empty comparison", as
   assert.equal(api.requests.length, 2);
 });
 
+test("tag collection bounds 100 associations to three requests in flight and retains comparison order", async (t) => {
+  const cwd = await checkout(t);
+  const commits = Array.from({ length: 100 }, (_, index) => sha(index + 1));
+  let active = 0;
+  let peak = 0;
+  const finished = [];
+  const thirdFinished = Promise.withResolvers();
+  const api = fixture(commits, async (commit, index) => {
+    peak = Math.max(peak, ++active);
+    if (index < 2) await thirdFinished.promise;
+    finished.push(commit);
+    if (index === 2) thirdFinished.resolve();
+    active -= 1;
+    return [pull(index + 1, commit)];
+  });
+  const { code, result } = await command(
+    cwd,
+    ["release-scope", ...names, "--out-dir", "parallel"],
+    api.fetch,
+  );
+  assert.equal(code, 0);
+  assert.equal(peak, 3);
+  assert.equal(finished[0], commits[2]);
+  assert.equal(api.requests.length, 107);
+  const report = JSON.parse(await readFile(result.reviewPath, "utf8"));
+  assert.deepEqual(
+    report.commits.map(({ sha }) => sha),
+    commits,
+  );
+  assert.deepEqual(
+    report.scopes.flatMap(({ pullRequests }) => pullRequests),
+    commits.map((_, i) => i + 1),
+  );
+});
+
+test("rate limiting stops new association reads, checkpoints in-flight successes, and resumes only unfinished commits", async (t) => {
+  const cwd = await checkout(t);
+  const commits = Array.from({ length: 7 }, (_, index) => sha(index + 1));
+  const started = Promise.withResolvers();
+  const releasePeers = Promise.withResolvers();
+  const receivedLimit = Promise.withResolvers();
+  const api = fixture(commits, async (commit, index) => {
+    if (index === 2) started.resolve();
+    await started.promise;
+    if (index === 1) {
+      receivedLimit.resolve();
+      return Response.json({ message: "private upstream details" }, { status: 429 });
+    }
+    await releasePeers.promise;
+    return [pull(index + 1, commit)];
+  });
+  const args = ["release-scope", ...names, "--out-dir", "scopes", "--progress", "progress.json"];
+  const first = command(cwd, args, api.fetch);
+  await Promise.race([
+    receivedLimit.promise,
+    first.then(() => assert.fail("Collection finished before receiving the rate limit")),
+  ]);
+  await setImmediate();
+  releasePeers.resolve();
+  const failed = await first;
+  assert.equal(failed.code, 4);
+  assert.match(failed.result.message, /rate limit/i);
+  assert.deepEqual(associationReads(api), commits.slice(0, 3));
+  assert.deepEqual(await readdir(cwd), [".clarissimi", "progress.json"]);
+  const text = await readFile(join(cwd, "progress.json"), "utf8");
+  assert.ok(!text.includes("private upstream details"));
+  const journal = JSON.parse(text);
+  assert.equal(journal.schemaVersion, "clarissimi.release-scope-progress/v1");
+  assert.equal(journal.base, base);
+  assert.equal(journal.head, commits.at(-1));
+  assert.deepEqual(journal.pages, [{ total: commits.length, commits }]);
+  assert.deepEqual(journal.associations.map(({ sha }) => sha).sort(), [commits[0], commits[2]]);
+  assert.deepEqual(journal.lastFailures, [
+    { step: { kind: "association", commit: commits[1] }, code: "rate_limited" },
+  ]);
+
+  const resume = fixture(commits, (commit, index) => [pull(index + 1, commit)]);
+  const found = await command(cwd, [...args, "--resume"], resume.fetch);
+  assert.equal(found.code, 0);
+  assert.equal(resume.requests.length, 8);
+  assert.deepEqual(
+    associationReads(resume),
+    commits.filter((_, i) => i !== 0 && i !== 2),
+  );
+  const saved = JSON.parse(await readFile(join(cwd, "progress.json"), "utf8"));
+  assert.deepEqual(saved.lastFailures, []);
+  assert.equal(saved.associations.length, commits.length);
+  const baseline = fixture(commits, (commit, index) => [pull(index + 1, commit)]);
+  const oneOff = await command(
+    cwd,
+    ["release-scope", ...names, "--out-dir", "one-off"],
+    baseline.fetch,
+  );
+  assert.equal(oneOff.code, 0);
+  assert.equal(
+    await readFile(found.result.reviewPath, "utf8"),
+    await readFile(oneOff.result.reviewPath, "utf8"),
+  );
+  assert.equal(
+    await readFile(found.result.scopePaths[0], "utf8"),
+    await readFile(oneOff.result.scopePaths[0], "utf8"),
+  );
+});
+
+test("a comparison failure retains the validated prefix, detects moved tags, and supports explicit pinned resume", async (t) => {
+  const cwd = await checkout(t);
+  const commits = Array.from({ length: 30 }, (_, index) => sha(index + 1));
+  const args = ["release-scope", ...names, "--out-dir", "scopes", "--progress", "progress.json"];
+  const malformed = fixture(commits, assert.fail, { incompletePage: 2 });
+  const first = await command(cwd, args, malformed.fetch);
+  assert.equal(first.code, 6);
+  const journal = () => readFile(join(cwd, "progress.json"), "utf8").then(JSON.parse);
+  assert.deepEqual((await journal()).pages, [{ total: 30, commits: commits.slice(0, 25) }]);
+  assert.deepEqual((await journal()).lastFailures, [
+    { step: { kind: "comparison", page: 2 }, code: "incomplete_response" },
+  ]);
+  const changed = fixture(commits, assert.fail, { liveHead: sha(900) });
+  const blocked = await command(cwd, [...args, "--resume"], changed.fetch);
+  assert.equal(blocked.code, 6);
+  assert.match(blocked.result.message, /tag moved.*--use-pinned-tags/i);
+  assert.equal(changed.requests.length, 3);
+  assert.equal((await journal()).head, commits.at(-1));
+  assert.deepEqual((await journal()).lastFailures, [
+    { step: { kind: "tag", endpoint: "head" }, code: "tags_moved" },
+  ]);
+
+  const pinned = fixture(commits, (commit, index) => [pull(index + 1, commit)], {
+    liveHead: sha(900),
+  });
+  const resumed = await command(cwd, [...args, "--resume", "--use-pinned-tags"], pinned.fetch);
+  assert.equal(resumed.code, 0);
+  assert.equal(pinned.requests.length, 31);
+  assert.equal(pinned.requests[0], `/compare/${base}...${commits.at(-1)}?per_page=25&page=2`);
+  assert.equal((await journal()).pages.length, 2);
+  const report = JSON.parse(await readFile(resumed.result.reviewPath, "utf8"));
+  assert.equal(report.head.sha, commits.at(-1));
+  assert.equal(report.commits.length, 30);
+  const completed = await command(cwd, [
+    "release-scope",
+    ...names,
+    "--out-dir",
+    "regenerated",
+    "--progress",
+    "progress.json",
+    "--resume",
+    "--use-pinned-tags",
+  ]);
+  assert.equal(completed.code, 0);
+  assert.equal(
+    await readFile(completed.result.reviewPath, "utf8"),
+    await readFile(resumed.result.reviewPath, "utf8"),
+  );
+});
+
+test("association timeouts and malformed responses remain distinct retryable journal entries", async (t) => {
+  const cwd = await checkout(t);
+  const commits = [sha(1), sha(2), sha(3)];
+  const args = ["release-scope", ...names, "--out-dir", "scopes", "--progress", "progress.json"];
+  const api = fixture(commits, (commit, index) => {
+    if (index === 0) throw new GitHubApiClientError("timeout", "GitHub API request timed out.");
+    if (index === 1) return Response.json({ unexpected: "private details" });
+    return [pull(index + 1, commit)];
+  });
+  assert.equal((await command(cwd, args, api.fetch)).code, 4);
+  const journal = JSON.parse(await readFile(join(cwd, "progress.json"), "utf8"));
+  assert.deepEqual(
+    journal.lastFailures.sort((a, b) => a.step.commit.localeCompare(b.step.commit)),
+    [
+      { step: { kind: "association", commit: commits[0] }, code: "timeout" },
+      { step: { kind: "association", commit: commits[1] }, code: "incomplete_response" },
+    ],
+  );
+  assert.deepEqual(
+    journal.associations.map(({ sha }) => sha),
+    [commits[2]],
+  );
+  const resume = fixture(commits, () => []);
+  assert.equal(
+    (await command(cwd, [...args, "--resume", "--use-pinned-tags"], resume.fetch)).code,
+    0,
+  );
+  assert.deepEqual(associationReads(resume), commits.slice(0, 2));
+});
+
+test("tag scope progress rejects mismatched, malformed, and protected files before GitHub reads", async (t) => {
+  const cwd = await checkout(t);
+  const args = ["release-scope", ...names, "--out-dir", "scopes"];
+  const file = join(cwd, "progress.json");
+  const commits = [sha(1)];
+  const api = fixture(commits, () => []);
+  assert.equal((await command(cwd, [...args, "--progress", "progress.json"], api.fetch)).code, 0);
+  const original = await readFile(file, "utf8");
+  const journal = JSON.parse(original);
+  const differentOutput = [...args.slice(0, -1), "another"];
+  for (const extra of [
+    ["--resume"],
+    ["--progress", "missing.json", "--resume"],
+    ["--progress", "progress.json"],
+    ["--progress", "progress.json", "--use-pinned-tags"],
+    ["--progress", "another/part.json"],
+    ["--progress", ".git/tag-progress.json"],
+    ["--progress", ".clarissimi/contributions.jsonl"],
+    ["--progress", ".clarissimi/contributions.jsonl.lock"],
+  ]) {
+    assert.equal((await command(cwd, [...differentOutput, ...extra])).code, 1, extra.join(" "));
+  }
+  assert.equal(await readFile(file, "utf8"), original);
+  const changedArgs = differentOutput.with(6, "different-tag");
+  assert.equal(
+    (await command(cwd, [...changedArgs, "--progress", "progress.json", "--resume"])).code,
+    1,
+  );
+  for (const malformed of [
+    { ...journal, schemaVersion: "clarissimi.release-progress/v1" },
+    { ...journal, pages: [{ total: 2, commits: [commits[0], commits[0]] }] },
+    { ...journal, associations: [{ sha: sha(2), status: "unmatched", candidates: [] }] },
+    { ...journal, head: null },
+  ]) {
+    await writeFile(file, JSON.stringify(malformed));
+    assert.equal(
+      (await command(cwd, [...differentOutput, "--progress", "progress.json", "--resume"])).code,
+      1,
+    );
+  }
+  await writeFile(file, original);
+  await link(file, join(cwd, "hardlink.json"));
+  assert.equal(
+    (await command(cwd, [...differentOutput, "--progress", "hardlink.json", "--resume"])).code,
+    1,
+  );
+  assert.equal(await readFile(file, "utf8"), original);
+});
+
+function associationReads(api) {
+  return api.requests.flatMap((route) => {
+    const commit = /^\/commits\/([a-f0-9]{40})\/pulls\?/.exec(route)?.[1];
+    return commit === undefined ? [] : [commit];
+  });
+}
+
 function sha(index) {
   return index.toString(16).padStart(40, "0");
 }
@@ -168,7 +411,7 @@ function fixture(commits, associations, options = {}) {
       if (route === "/git/ref/tags/v2%2Bstable")
         return Response.json({
           ref: "refs/tags/v2+stable",
-          object: { type: "commit", sha: commits.at(-1) },
+          object: { type: "commit", sha: options.liveHead ?? commits.at(-1) },
         });
       if (route === `/compare/${base}...${commits.at(-1)}`) {
         const size = Number(url.searchParams.get("per_page"));
@@ -180,14 +423,18 @@ function fixture(commits, associations, options = {}) {
           total_commits: commits.length,
           commits: (options.duplicate
             ? [commits[0], commits[0]]
-            : commits.slice((page - 1) * size, page * size)
+            : commits.slice(
+                (page - 1) * size,
+                page * size - (options.incompletePage === page ? size : 0),
+              )
           ).map((sha) => ({ sha })),
         });
       }
       const commit = /^\/commits\/([a-f0-9]{40})\/pulls$/.exec(route)?.[1];
       assert.ok(commits.includes(commit));
       assert.equal(url.search, "?per_page=21&page=1");
-      return Response.json(associations(commit, commits.indexOf(commit)));
+      const result = await associations(commit, commits.indexOf(commit));
+      return result instanceof Response ? result : Response.json(result);
     },
   };
 }

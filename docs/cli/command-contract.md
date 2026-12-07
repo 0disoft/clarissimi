@@ -102,6 +102,10 @@ Private reads need Contents and Pull requests read access. The command compares 
 SHAs over at most four pages of 25 commits, follows at most four annotated tag objects per tag,
 and reads one association page per observed commit. The 21st association is a sentinel for the
 20-item reporting limit. Each request uses the existing timeout and response-size bounds.
+Comparison pages are checked in order. Association reads run up to three at a time under a
+shared budget of 114 GitHub GETs per invocation, including tag objects and comparison pages.
+The report keeps comparison order. A failed read stops new requests while already started
+association reads settle.
 
 The command creates a new directory under an existing parent. `review.json` records the tag SHAs,
 observed coverage, per-commit results, and suggested scope files. Only a unique, merged same-repo
@@ -110,6 +114,21 @@ ambiguous, truncated, or out-of-range associations before using the scopes. A li
 can still produce draft scopes from the observed commits. If there are no suggestions, only the
 review report is created. A GitHub read failure stops the command before creating the directory.
 Relative paths resolve from the scope file's directory.
+
+Add `--progress <path>` to create a local `clarissimi.release-scope-progress/v1` journal of
+at most 256 KiB. Use a separate path outside the output directory and managed repository
+paths. A journal saves resolved tag SHAs, each validated comparison page and each completed
+association outcome, along with failed read steps and their error categories. It does not
+store credentials or raw GitHub responses. Valid incomplete coverage and capped associations
+remain visible in the review. A failed read is retried on resume, subject to the same bounds.
+
+Repeat the repository and tag arguments with `--progress <path> --resume`. The CLI checks the
+live tags against the saved SHAs before reusing any compare or association result. Add
+`--use-pinned-tags` with `--resume` to use both saved SHAs without tag lookups. To collect
+a new range after a tag moves, start with a fresh progress file. The output directory must
+still be new. Keep the journal local, especially for private repositories. The sibling
+`.lock` protects the journal while it is open. After a forced process stop, check that
+its recorded owner has exited before removing a leftover lock and resuming.
 
 `release-scope-confirm --review <review.json> --template` prints a
 `clarissimi.release-scope-decisions/v1` document with `reviewSha256` and an empty `decisions`

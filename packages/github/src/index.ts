@@ -7,4 +7,5 @@ export {
   GitHubReleaseRangeError,
   isGitHubTagName,
   type GitHubReleaseClient,
+  type ReleaseRangeReadFailure,
 } from "./release-range.js";

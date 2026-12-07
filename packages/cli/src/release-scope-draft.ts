@@ -9,7 +9,7 @@ import {
 } from "@clarissimi/github";
 import { RELEASE_SCOPE_REVIEW_SCHEMA, isGitHubRepository } from "@clarissimi/schemas";
 
-import { CliUsageError, getStringFlag, type ParsedArgs } from "./args.js";
+import { CliUsageError, getBooleanFlag, getStringFlag, type ParsedArgs } from "./args.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import type { CliIo } from "./io.js";
 import { writeFailure, writeOutput } from "./output.js";
@@ -18,6 +18,7 @@ import {
   resolveReleaseScopeDirectory,
   writeReleaseScopeParts,
 } from "./release-scope-output.js";
+import { collectReleaseScopeWithProgress } from "./release-scope-progress.js";
 
 const COMMAND = "release-scope";
 
@@ -26,6 +27,9 @@ export async function runReleaseScopeDraft(args: ParsedArgs, io: CliIo): Promise
   const fromTag = getStringFlag(args, "from-tag");
   const toTag = getStringFlag(args, "to-tag");
   const outDir = getStringFlag(args, "out-dir");
+  const progress = getStringFlag(args, "progress");
+  const resume = getBooleanFlag(args, "resume");
+  const usePinnedTags = getBooleanFlag(args, "use-pinned-tags");
   if (
     args.positionals.length > 0 ||
     !isGitHubRepository(repo) ||
@@ -36,6 +40,8 @@ export async function runReleaseScopeDraft(args: ParsedArgs, io: CliIo): Promise
     throw new CliUsageError(
       "Use --repo <owner/name>, --from-tag <tag>, --to-tag <tag>, and --out-dir <new-directory>.",
     );
+  if (resume && progress === undefined) throw new CliUsageError("--resume requires --progress.");
+  if (usePinnedTags && !resume) throw new CliUsageError("--use-pinned-tags requires --resume.");
 
   try {
     const repository = repo.toLowerCase();
@@ -51,7 +57,18 @@ export async function runReleaseScopeDraft(args: ParsedArgs, io: CliIo): Promise
       ...(token === undefined ? {} : { token }),
       ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
     });
-    const range = await collectGitHubReleaseRange(client, repository, fromTag, toTag);
+    const range =
+      progress === undefined
+        ? await collectGitHubReleaseRange(client, repository, fromTag, toTag, {
+            parallelAssociations: true,
+          })
+        : await collectReleaseScopeWithProgress(
+            client,
+            io,
+            { repository, fromTag, toTag },
+            { root, directory },
+            { file: progress, resume, usePinnedTags },
+          );
     const { pullRequests, ...comparison } = range;
     const scopes = createReleaseScopeParts(root, directory, repository, pullRequests);
     const review = {

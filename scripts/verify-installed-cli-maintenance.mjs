@@ -160,7 +160,13 @@ export async function verifyInstalledCliMaintenance({
 
     await verifyProposalAndWorkspace(current, cwd, ledgerPath, ledger);
     await verifyInstalledReleaseReview(current, cwd, fixture, ledgerPath, ledger);
-    await verifyInstalledScopeConfirmation({ invoke: current, installedCli, runCommand, cwd });
+    await verifyInstalledScopeConfirmation({
+      invoke: current,
+      installedCli,
+      runCommand,
+      cwd,
+      fixture,
+    });
   }
   assert.ok(publishedRecords.every((ledger) => ledger === publishedRecords[0]));
 }
@@ -271,23 +277,52 @@ async function verifyInstalledReleaseReview(invoke, cwd, fixture, ledgerPath, le
   assert.equal(await readFile(ledgerPath, "utf8"), ledger);
 }
 
-async function verifyInstalledScopeConfirmation({ invoke, installedCli, runCommand, cwd }) {
-  const reviewPath = join(cwd, "review.json");
+async function verifyInstalledScopeConfirmation({
+  invoke,
+  installedCli,
+  runCommand,
+  cwd,
+  fixture,
+}) {
+  const progressPath = join(cwd, "tag-progress.json");
   const decisionsPath = join(cwd, "decisions.json");
   const baseSha = "a".repeat(40);
   const headSha = "b".repeat(40);
   await writeFile(
-    reviewPath,
+    progressPath,
     JSON.stringify({
-      schemaVersion: "clarissimi.release-scope-review/v1",
+      schemaVersion: "clarissimi.release-scope-progress/v1",
       repository: "sample/project",
-      base: { tag: "v1", sha: baseSha },
-      head: { tag: "v2", sha: headSha },
-      comparison: { total: 1, inspected: 1, coverage: "complete" },
-      commits: [{ sha: headSha, status: "unmatched", candidates: [] }],
-      scopes: [],
+      fromTag: "v1",
+      toTag: "v2",
+      base: baseSha,
+      head: headSha,
+      pages: [{ total: 1, commits: [headSha] }],
+      associations: [{ sha: headSha, status: "unmatched", candidates: [] }],
+      lastFailures: [],
     }),
   );
+  const { reviewPath, commitsNeedingReview, scopePaths } = await invoke(
+    "release-scope",
+    [
+      "--repo",
+      "sample/project",
+      "--from-tag",
+      "v1",
+      "--to-tag",
+      "v2",
+      "--out-dir",
+      join(cwd, "reviewed-scope"),
+      "--progress",
+      progressPath,
+      "--resume",
+      "--use-pinned-tags",
+    ],
+    0,
+    ["--import", fixture],
+  );
+  assert.equal(commitsNeedingReview, 1);
+  assert.deepEqual(scopePaths, []);
   const output = await runCommand(
     process.execPath,
     [installedCli, "release-scope-confirm", "--review", reviewPath, "--template"],

@@ -75,6 +75,10 @@ commits that need manual attribution and divides suggested PRs into existing sco
 review. A read-only Action mode reports approved acknowledgments for one explicitly selected
 scope in the checked-out repository.
 
+Tag-based scope collection can save local progress and resume validated comparison pages and
+completed PR association reads. Resume checks for moved tags by default and can explicitly use
+the saved commit SHAs. Independent association reads use bounded concurrency.
+
 Maintainers may record decisions for commits in a tag-based scope review. Clarissimi can save a
 confirmed PR selection with the original review digest, the pinned tag commits, and any remaining
 coverage gaps. The saved selection supplies regular v1 scope files for the existing release

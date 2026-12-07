@@ -69,6 +69,9 @@ coverage. The `clarissimi.release-scope-review/v1` report includes fixed tag com
 per-commit association status. A limited comparison or unmatched commit is a successful draft
 with review findings. Invalid arguments exit `1`, GitHub read failures exit `4`, inconsistent or
 diverged comparisons exit `6`, and local filesystem failures exit `7`.
+Opt-in tag collection progress leaves the report and result JSON unchanged. Its separate journal
+records the failed tag, comparison page, or association with a classified error. Invalid or
+mismatched progress exits `1`. A moved tag exits `6` unless pinned resume was requested.
 
 `release-scope-confirm --template` prints the decisions JSON. Confirmation `--json` reports
 `confirmationPath`, `scopePaths`, `status`, and counts for confirmed PRs, unresolved commits,

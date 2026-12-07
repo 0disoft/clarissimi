@@ -26,7 +26,7 @@ const SHA256 = /^[a-f0-9]{64}$/;
 export type ReleaseReviewCommitStatus = (typeof commitStatuses)[number];
 export type ReleaseComparisonStatus = (typeof comparisonStatuses)[number];
 
-interface ReleaseReviewCommit {
+export interface ReleaseReviewCommit {
   readonly sha: string;
   readonly status: ReleaseReviewCommitStatus;
   readonly candidates: readonly number[];
@@ -71,23 +71,11 @@ export function parseReleaseScopeReview(value: unknown) {
   const seen = new Set<string>();
   const matched = new Set<number>();
   for (const entry of value.commits as unknown[]) {
-    if (
-      !isRecord(entry) ||
-      !isCommitSha(entry.sha) ||
-      entry.sha === base.sha ||
-      seen.has(entry.sha) ||
-      !isOneOf(entry.status, commitStatuses) ||
-      !Array.isArray(entry.candidates) ||
-      entry.candidates.length > MAX_RELEASE_REVIEW_ASSOCIATIONS ||
-      !entry.candidates.every(isPullRequestNumber) ||
-      new Set(entry.candidates).size !== entry.candidates.length ||
-      (entry.status === "matched" && entry.candidates.length !== 1) ||
-      (entry.status === "unmatched" && entry.candidates.length !== 0)
-    )
-      return undefined;
-    seen.add(entry.sha);
-    if (entry.status === "matched") matched.add(entry.candidates[0]!);
-    commits.push({ sha: entry.sha, status: entry.status, candidates: entry.candidates });
+    const commit = parseReleaseReviewCommit(entry);
+    if (commit === undefined || commit.sha === base.sha || seen.has(commit.sha)) return undefined;
+    seen.add(commit.sha);
+    if (commit.status === "matched") matched.add(commit.candidates[0]!);
+    commits.push(commit);
   }
   if (
     (base.sha === head.sha && total !== 0) ||
@@ -102,6 +90,22 @@ export function parseReleaseScopeReview(value: unknown) {
     comparison: { total, inspected, coverage },
     commits,
   };
+}
+
+export function parseReleaseReviewCommit(value: unknown): ReleaseReviewCommit | undefined {
+  if (
+    !isRecord(value) ||
+    !isCommitSha(value.sha) ||
+    !isOneOf(value.status, commitStatuses) ||
+    !Array.isArray(value.candidates) ||
+    value.candidates.length > MAX_RELEASE_REVIEW_ASSOCIATIONS ||
+    !value.candidates.every(isPullRequestNumber) ||
+    new Set(value.candidates).size !== value.candidates.length ||
+    (value.status === "matched" && value.candidates.length !== 1) ||
+    (value.status === "unmatched" && value.candidates.length !== 0)
+  )
+    return undefined;
+  return { sha: value.sha, status: value.status, candidates: value.candidates };
 }
 
 export function parseReleaseScopeDecisions(value: unknown) {
@@ -169,7 +173,7 @@ function parseTag(value: unknown) {
   return { tag: value.tag, sha: value.sha };
 }
 
-function isCommitSha(value: unknown): value is string {
+export function isCommitSha(value: unknown): value is string {
   return typeof value === "string" && COMMIT_SHA.test(value);
 }
 

@@ -115,6 +115,16 @@ match. If a token is stale, list candidates again and review the result before s
 Draft PR scopes from exact GitHub tags before planning a release.
 
 ```sh
+clarissimi release-scope --repo owner/core --from-tag v1.0.0 --to-tag v1.1.0 --out-dir release-review --progress tag-progress.json
+# To continue after a failed or interrupted collection, repeat with --resume.
+clarissimi release-scope --repo owner/core --from-tag v1.0.0 --to-tag v1.1.0 --out-dir release-review --progress tag-progress.json --resume
+```
+
+Progress is optional. When a tag moves, resume with `--use-pinned-tags` to keep the saved SHAs,
+or use a fresh progress file to collect the new range. After a forced stop, check the owner in
+`tag-progress.json.lock` has exited before removing the leftover lock. Keep progress local.
+
+```sh
 clarissimi release-scope --repo owner/core --from-tag v1.0.0 --to-tag v1.1.0 --out-dir release-review
 clarissimi release-scope-confirm --review release-review/review.json --template > decisions.json
 ```

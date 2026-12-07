@@ -397,7 +397,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     name: "release-scope",
     description: "Draft release PR scopes by comparing two GitHub tags.",
     usage:
-      "clarissimi release-scope --repo <owner/name> --from-tag <tag> --to-tag <tag> --out-dir <new-directory> [--checkout <path>] [--json]",
+      "clarissimi release-scope --repo <owner/name> --from-tag <tag> --to-tag <tag> --out-dir <new-directory> [--checkout <path>] [--progress <path> [--resume [--use-pinned-tags]]] [--json]",
     flags: [
       {
         name: "repo",
@@ -415,6 +415,16 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
         name: "checkout",
         description: "Local checkout for the generated scope, default current directory.",
         valueLabel: "path",
+      },
+      {
+        name: "progress",
+        description: "Record validated tag collection progress.",
+        valueLabel: "path",
+      },
+      { name: "resume", description: "Resume collection and check whether the saved tags moved." },
+      {
+        name: "use-pinned-tags",
+        description: "Resume using both saved commit SHAs without checking tag refs.",
       },
       JSON_FLAG,
       HELP_FLAG,

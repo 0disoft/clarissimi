@@ -1,7 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { GitHubApiClientError, createGitHubApiClient } from "../dist/index.js";
+import {
+  GitHubApiClientError,
+  createGitHubApiClient,
+  createGitHubReleaseClient,
+} from "../dist/index.js";
+
+test("GitHub release reads and retries share the request budget", async () => {
+  let requests = 0;
+  const client = createGitHubReleaseClient({
+    transientReadRetries: 1,
+    fetch: async () => (++requests === 1 ? new Response(null, { status: 503 }) : Response.json([])),
+  });
+  const read = () => client.listAssociatedPullRequests("sample/core", "a".repeat(40));
+  for (let index = 0; index < 111; index += 1) await read();
+  const settled = await Promise.allSettled([read(), read(), read()]);
+  assert.deepEqual(
+    settled.map(({ status }) => status),
+    ["fulfilled", "fulfilled", "rejected"],
+  );
+  assert.equal(requests, 114);
+  assert.equal(settled[2].reason.code, "request_failed");
+  assert.match(settled[2].reason.message, /budget exhausted/);
+});
 
 test("GitHub API client fetches merged pull request evidence surfaces", async () => {
   const requests = [];

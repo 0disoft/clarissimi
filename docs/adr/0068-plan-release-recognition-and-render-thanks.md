@@ -53,7 +53,7 @@ eligibility. An unknown provider result requires explicit retry. The existing
 The CLI's `release-scope` command takes a GitHub repository, two tags, and an explicit new output
 directory. It resolves exact lightweight and annotated tag refs to immutable commit SHAs,
 compares up to 100 commits over four pages, and checks up to 20 PR associations per commit.
-The older tag must be an ancestor of the newer one. Associations are queried sequentially.
+The older tag must be an ancestor of the newer one. Comparison pages are checked in order.
 Only an unambiguous, merged PR in the selected repository with a merge commit in the observed
 range becomes a suggestion. The review report records unmatched or ambiguous commits and
 comparison or association limits. Suggested scopes use `clarissimi.release-scope/v1` in parts of
@@ -65,6 +65,25 @@ recognition, and unknown PRs if the ledger is missing or unusable. An unusable l
 check; pending PRs are informational. The same PR-scoped renderer as the CLI produces the
 acknowledgments. Only runner summaries and explicitly named report artifacts may be written.
 The mode requires no GitHub API or provider calls, and does not load repository config code.
+
+## Resumable tag collection
+
+`release-scope --progress <local-path>` keeps a separate
+`clarissimi.release-scope-progress/v1` journal with the repository, tag names, resolved commit
+SHAs, validated comparison pages, and completed per-commit association outcomes. It records
+failed reads by step and category without storing provider responses or credentials. The CLI
+uses the existing file lock and atomic replacement to serialize progress updates.
+
+On `--resume`, the CLI checks saved tag SHAs against the live tags before using saved pages or
+associations. `--resume --use-pinned-tags` deliberately uses both saved SHAs, even when tags
+move or disappear. A new progress file starts a new range. The journal is local working data
+that grants no approval. Reports and scope parts keep their existing formats.
+
+The CLI uses at most three concurrent association reads under one request budget and assembles
+results in comparison order. After a failed read it stops assigning requests and settles reads
+already in flight, saving successful outcomes. Failure leaves the output directory unwritten.
+The original 100-commit and 20-association limits still apply. Progress for draft staging and
+`recognize` retains its own format.
 
 ## Confirming a reviewed scope
 

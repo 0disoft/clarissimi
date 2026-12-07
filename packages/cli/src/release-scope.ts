@@ -30,8 +30,16 @@ export async function readBoundedReleaseJson(
   label: string,
   maxBytes = MAX_SCOPE_INPUT_BYTES,
 ) {
+  const bytes = await readBoundedReleaseBytes(path, label, maxBytes);
+  return { bytes, value: parseBoundedReleaseJson(bytes, path, label, maxBytes) };
+}
+
+export class ReleaseInputUnavailableError extends CliUsageError {}
+
+export async function readBoundedReleaseBytes(path: string, label: string, maxBytes: number) {
+  const message = boundedInputMessage(label, maxBytes);
   try {
-    if (!(await assertRegularFile(path, maxBytes))) throw new Error();
+    if (!(await assertRegularFile(path, maxBytes))) throw new ReleaseInputUnavailableError(message);
     const file = await open(
       path,
       constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
@@ -44,16 +52,35 @@ export async function readBoundedReleaseJson(
         chunks.push(chunk);
       const bytes = Buffer.concat(chunks);
       if (bytes.length !== info.size) throw new Error();
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      return { bytes, value: parseJsonText(text, path) };
+      return bytes;
     } finally {
       await file.close();
     }
-  } catch {
-    const limit =
-      maxBytes >= 1024 * 1024 ? `${maxBytes / (1024 * 1024)} MiB` : `${maxBytes / 1024} KiB`;
-    throw new CliUsageError(`${label} must be a readable regular JSON file of at most ${limit}.`);
+  } catch (error) {
+    if (error instanceof ReleaseInputUnavailableError) throw error;
+    if (error instanceof Error && "code" in error && error.code !== "ELOOP")
+      throw new ReleaseInputUnavailableError(message);
+    throw new CliUsageError(message);
   }
+}
+
+export function parseBoundedReleaseJson(
+  bytes: Uint8Array,
+  path: string,
+  label: string,
+  maxBytes: number,
+): unknown {
+  try {
+    return parseJsonText(new TextDecoder("utf-8", { fatal: true }).decode(bytes), path);
+  } catch {
+    throw new CliUsageError(boundedInputMessage(label, maxBytes));
+  }
+}
+
+function boundedInputMessage(label: string, maxBytes: number) {
+  const limit =
+    maxBytes >= 1024 * 1024 ? `${maxBytes / (1024 * 1024)} MiB` : `${maxBytes / 1024} KiB`;
+  return `${label} must be a readable regular JSON file of at most ${limit}.`;
 }
 
 export async function readReleaseScope(args: ParsedArgs, io: CliIo, requirePullRequests: boolean) {

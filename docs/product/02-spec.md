@@ -95,6 +95,9 @@ the same approved public wording and evidence links as the acknowledgment report
 
 Maintainers may compare two saved release reports locally. The comparison distinguishes selected
 repository and PR changes, changes to approved recognition, and gaps in ledger or commit coverage.
+An optional offline policy can require a comparable selection using the Action's approval
+comparison rules. Maintainers may pin the baseline file and independently require complete tag
+confirmation coverage for the selected current report.
 
 Maintainers may plan candidates across confirmed scope parts in bounded batches. A single view
 shows queried candidates, GitHub lookup gaps, and PRs outside the chosen batch. Saved plans

@@ -1,5 +1,31 @@
 # Validation
 
+## 2026-12-07 v1.18.0 offline release verification and current tag coverage
+
+The offline diff applied the Action's comparability policy to saved v1 reports. The selected
+repository was case insensitive. Its approval comparison and exit code matched the Action
+for a wording change on the same PR scope, a raw SHA-256 mismatch, and malformed JSON with a
+matching digest. CLI fixtures also covered changed scope, absent selections, missing baseline
+and current ledgers, and advisory pinning after rewriting equivalent BOM and CRLF input.
+
+The current coverage policy distinguished complete, partial, and unknown by repository and
+directed tag SHA pair. Fixtures covered an empty PR selection with a complete confirmation,
+missing confirmation metadata, and a repeated range with partial and complete entries. An
+Action snapshot passed comparability and reported unknown coverage when both policies ran.
+
+An Ubuntu WSL comparison against v1.17.0 matched four default human and JSON report diffs,
+six date- and PR-scoped CLI runs, four bundled Action runs, the aggregate artifacts, and the
+single-scope plan byte for byte.
+
+Ubuntu WSL `check` passed 1,212 tests with zero failures and one skip for unavailable
+PowerShell. Windows `check` passed 1,209 tests, skipped four POSIX permission tests, and
+timed out starting both PowerShell shells before the completion scripts ran. The isolated
+completion suite passed all seven tests, including both PowerShell shells, on the first
+retry without changes. The installed CLI package, smoke, and migration checks passed on
+Windows and Ubuntu WSL. Lint, format, docs, Action bundle freshness, and the WSL release
+readiness checks passed. Hosted workflows, live GitHub operations, macOS, and publication
+were outside this run.
+
 ## 2026-12-07 v1.17.0 pinned baselines and insertable release acknowledgments
 
 The Action accepted a baseline with a BOM and CRLF when the supplied digest matched its

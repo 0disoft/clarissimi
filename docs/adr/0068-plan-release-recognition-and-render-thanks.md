@@ -162,6 +162,22 @@ ordering, Markdown escaping, and public evidence links as the full report. Parti
 is stated without local diagnostics. A section with no approved entries is empty. Existing
 report, snapshot, and date- and PR-scoped note formats retain their contracts.
 
+## Offline release verification
+
+The offline diff can select one GitHub repository, pin the baseline's raw file SHA-256, and
+enforce the same comparability rule as the Action. Comparable selections with changed approvals
+pass. The Action and CLI share the policy decision while keeping their file input boundaries.
+The offline comparison of all repositories remains informational by default.
+
+An independent opt-in policy verifies coverage documented by the current report. It groups
+confirmation ranges by repository and base/head SHA and preserves complete, partial, and
+unknown findings. A complete confirmation with no selected PRs still documents a range.
+Snapshots without confirmation data can satisfy comparability without satisfying the coverage
+policy. The coverage check applies to the ranges represented in the current report.
+
+The default `release-report-diff/v1` output and existing Action summary and exit behavior retain
+their contracts. Verification detail is additive and only emitted for applicable options.
+
 ## Ownership and compatibility
 
 The CLI owns local scope, planning, and staging orchestration. GitHub owns bounded candidate

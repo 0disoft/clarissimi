@@ -177,6 +177,18 @@ clarissimi release-report-diff --baseline previous/report.json --current release
 The comparison is local. It shows changes to the selected repositories and PRs, approval
 changes on shared PRs, and follow-up steps when a ledger or tag comparison is incomplete.
 
+Replay the Action's required comparison for one repository and pin the exact baseline file.
+Use a digest recorded when you accepted the baseline.
+
+```sh
+clarissimi release-report-diff --baseline previous/report.json --current release-report/report.json \
+  --repo owner/name --baseline-sha256 "$BASELINE_SHA256" --require-comparable
+```
+
+Add `--require-confirmed-coverage` to require complete tag confirmations in the current
+report. An Action snapshot can pass comparability and still have unknown tag coverage.
+Use an aggregate made from confirmed scopes to enforce both policies.
+
 ### Add approved acknowledgments to a release draft
 
 Generate the insertable section and compare the report with your trusted baseline in the same run.

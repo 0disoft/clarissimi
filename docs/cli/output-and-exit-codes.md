@@ -125,8 +125,20 @@ coverage and no selected PRs on either side report `no_selection`.
 
 Overall status is `partial` for known ledger or commit coverage gaps, `changed` for
 other scope or approval differences, or `unchanged` when there are neither gaps nor changes.
-Each informational result exits `0`. Invalid or unreadable input and scope digest mismatches
-exit `1`. The Action's existing required-baseline policy retains its exit behavior.
+Each default informational result exits `0`. With the default options, invalid or unreadable
+input and scope digest mismatches exit `1`.
+
+Verification flags add a `verification` object to the same v1 response. A baseline pin adds
+`baselineDigest` (`matched`, `mismatch`, or `unavailable`). When a checked baseline cannot be
+used, `baselineIssue` identifies the reason without returning its input bytes or digest.
+Under `--require-comparable`, `comparability` is `pass`, `not_comparable` (exit `6`), or
+`ledger_unavailable` (exit `4`, matching the Action). A baseline pin alone keeps these
+baseline findings informational. Unsafe file types and invalid current inputs exit `1`.
+
+`--require-confirmed-coverage` adds `currentCoverage` with overall and per-repository
+`complete`, `partial`, or `unknown` status and each documented range's base and head SHA.
+Partial or unknown coverage exits `6`. With both policies enabled, a current ledger
+failure from comparability keeps exit `4`.
 
 `clarissimi workspace-status --json` reports `schemaVersion: clarissimi.workspace-status/v1`
 and `repositories`. Each entry includes its absolute `root`, `ok`, `exitCode`, `ledger`, `config`,

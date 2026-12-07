@@ -55,14 +55,14 @@ export function buildReleaseReportRepository(
   };
 }
 
-type BaselineIssue =
+export type ReleaseReportBaselineIssue =
   | "baseline_unavailable"
   | "baseline_invalid"
   | "baseline_digest_mismatch"
   | "repository_not_reported";
 export type ReleaseReportBaseline =
   | { readonly repository: ReleaseReportRepository }
-  | { readonly issue: BaselineIssue };
+  | { readonly issue: ReleaseReportBaselineIssue };
 
 interface ReleaseApprovalChanges {
   readonly pullRequestNumber: number;
@@ -74,7 +74,7 @@ interface ReleaseApprovalChanges {
 
 export interface ReleaseReportComparison {
   readonly status: "unchanged" | "changed" | "scope_changed" | "unverified";
-  readonly reason?: BaselineIssue | "ledger_unavailable";
+  readonly reason?: ReleaseReportBaselineIssue | "ledger_unavailable";
   readonly currentScopeSha256: string;
   readonly baselineScopeSha256?: string;
   readonly addedPullRequests: readonly number[];
@@ -85,6 +85,17 @@ export interface ReleaseReportComparison {
 
 export function hasValidReleaseReportScope(report: ReleaseReportRepository): boolean {
   return report.scopeSha256 === scopeDigest(report.repository, report.pullRequests);
+}
+
+export function evaluateReleaseReportPolicy(
+  currentLedger: ReleaseReportLedgerStatus | null,
+  comparisonStatus: string | undefined,
+  requireComparable: boolean,
+) {
+  if (currentLedger !== null && currentLedger !== "valid") return "ledger_unavailable";
+  if (requireComparable && comparisonStatus !== "changed" && comparisonStatus !== "unchanged")
+    return "not_comparable";
+  return "pass";
 }
 
 export function compareReleaseReport(
@@ -128,7 +139,7 @@ export function compareReleaseReport(
 
 function unverified(
   current: ReleaseReportRepository,
-  reason: BaselineIssue,
+  reason: ReleaseReportBaselineIssue,
 ): ReleaseReportComparison {
   return {
     status: "unverified",

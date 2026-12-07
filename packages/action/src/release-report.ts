@@ -8,6 +8,7 @@ import {
   buildReleaseReportRepository,
   buildScopedReleaseNotesFromRecords,
   compareReleaseReport,
+  evaluateReleaseReportPolicy,
   readScopedContributionRecords,
   renderPrettyJson,
   renderReleaseNotesMarkdown,
@@ -111,10 +112,11 @@ export async function runActionReleaseReport(
           await readBaseline(workspace, baselinePath, repository, baselineDigest),
         )
       : undefined;
-  const blocked =
-    policy === "require-comparable" &&
-    comparison?.status !== "changed" &&
-    comparison?.status !== "unchanged";
+  const decision = evaluateReleaseReportPolicy(
+    report.status,
+    comparison?.status,
+    policy === "require-comparable",
+  );
   const snapshot =
     current !== undefined && snapshotPath !== undefined
       ? renderPrettyJson({ schemaVersion: RELEASE_REPORT_SCHEMA, repositories: [current] })
@@ -131,7 +133,7 @@ export async function runActionReleaseReport(
     await writeFile(notesPath, markdown, { encoding: "utf8", flag: "wx", mode: 0o600 });
   }
   const summary: ActionReleaseReportSummary = {
-    ok: report.status === "valid" && !blocked,
+    ok: decision === "pass",
     mode: "release-report",
     inputSource: "release_scope",
     draftCount: 0,
@@ -155,13 +157,13 @@ export async function runActionReleaseReport(
   await writeGitHubOutputs(env.GITHUB_OUTPUT, summary, summaryPath);
   await writeGitHubStepSummary(env.GITHUB_STEP_SUMMARY, summary, markdown);
   io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
-  if (report.status !== "valid") {
+  if (decision === "ledger_unavailable") {
     io.stderr(
       `The canonical contribution ledger is ${report.status}. Release recognition could not be verified.\n`,
     );
     return 4;
   }
-  if (blocked) {
+  if (decision === "not_comparable") {
     io.stderr(
       "The current release selection could not be verified against the required baseline.\n",
     );

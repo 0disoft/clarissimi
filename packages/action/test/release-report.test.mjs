@@ -431,12 +431,47 @@ test("baseline SHA-256 pins the exact file before the Action compares approvals"
       publicRecognitionText: "Verified parser behavior for this release.",
     }),
   );
-  const changed = await run(inputs);
+  const changed = await run({ ...inputs, INPUT_RELEASE_SNAPSHOT_PATH: "current.json" });
   assert.equal(changed.code, 0, changed.stderr);
   assert.equal(
     JSON.parse(changed.stdout).releaseComparison.approvalChanges[0].recognitionChanged,
     1,
   );
+  async function compareOffline(expected, baselineDigest) {
+    let stdout = "";
+    const code = await runCli(
+      [
+        "release-report-diff",
+        "--baseline",
+        "baseline.json",
+        "--current",
+        "current.json",
+        "--repo",
+        "SAMPLE/CORE",
+        "--require-comparable",
+        "--baseline-sha256",
+        baselineDigest,
+        "--json",
+      ],
+      {
+        cwd: root,
+        env: {},
+        stdout: (part) => {
+          stdout += part;
+        },
+        stderr: assert.fail,
+        fetch: assert.fail,
+      },
+    );
+    assert.equal(code, expected.code, stdout);
+    const offline = JSON.parse(stdout);
+    assert.equal(offline.ok, JSON.parse(expected.stdout).ok);
+    assert.deepEqual(
+      offline.repositories[0].comparison,
+      JSON.parse(expected.stdout).releaseComparison,
+    );
+  }
+  await compareOffline(changed, digest(raw));
 
   // The JSON data remains equivalent after rewriting its bytes.
   await writeFile(path, snapshot);
@@ -447,6 +482,7 @@ test("baseline SHA-256 pins the exact file before the Action compares approvals"
   assert.equal(comparison.reason, "baseline_digest_mismatch");
   assert.deepEqual(comparison.approvalChanges, []);
   assert.deepEqual(comparison.unverifiedPullRequests, [42, 44]);
+  await compareOffline(mismatch, digest(raw));
   const advisory = await run({ ...inputs, INPUT_RELEASE_BASELINE_POLICY: "report" });
   assert.equal(advisory.code, 0);
   assert.deepEqual(JSON.parse(advisory.stdout).releaseComparison, comparison);
@@ -467,6 +503,7 @@ test("baseline SHA-256 pins the exact file before the Action compares approvals"
   assert.equal(badJson.code, 6);
   assert.equal(JSON.parse(badJson.stdout).releaseComparison.reason, "baseline_invalid");
   assert.doesNotMatch(badJson.stdout + badJson.stderr, /PRIVATE_BASELINE_BYTES/);
+  await compareOffline(badJson, digest(malformed));
   assert.equal((await run({ ...inputs, INPUT_RELEASE_BASELINE_PATH: "" })).code, 1);
   assert.equal((await run({ ...inputs, INPUT_RELEASE_BASELINE_SHA256: "not-a-digest" })).code, 1);
 });

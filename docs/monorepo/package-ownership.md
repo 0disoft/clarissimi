@@ -113,6 +113,8 @@ Renderers own streaming ledger row validation and PR projection. The CLI and Act
 streams using their respective path and size policies.
 The Action checks optional baseline file digests on the bytes it parses. Renderers share the
 public acknowledgment wording and evidence rendering for full and insertable Markdown.
+The CLI checks offline report files and presents optional policy findings. The CLI and Action
+reuse the renderer comparison policy while retaining their own path and input validation.
 
 | Distribution                  | Status    | Owns                                                                                | Must Not Own                                                               |
 | ----------------------------- | --------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |

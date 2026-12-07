@@ -412,6 +412,24 @@ async function verifyInstalledScopeConfirmation({
   assert.equal(diff.status, "unchanged");
   assert.equal(diff.repositories[0].comparison.status, "unchanged");
   assert.equal(diff.repositories[0].baselineConfirmations[0].status, "complete");
+  assert.equal("verification" in diff, false);
+  const verified = await invoke("release-report-diff", [
+    "--baseline",
+    aggregate.reportPath,
+    "--current",
+    aggregate.reportPath,
+    "--repo",
+    "sample/project",
+    "--baseline-sha256",
+    createHash("sha256")
+      .update(await readFile(aggregate.reportPath))
+      .digest("hex"),
+    "--require-comparable",
+    "--require-confirmed-coverage",
+  ]);
+  assert.equal(verified.verification.baselineDigest, "matched");
+  assert.equal(verified.verification.comparability, "pass");
+  assert.equal(verified.verification.currentCoverage.status, "complete");
 }
 
 async function verifyProposalAndWorkspace(invoke, cwd, ledgerPath, ledger) {

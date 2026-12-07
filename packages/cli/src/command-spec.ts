@@ -570,7 +570,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     name: "release-report-diff",
     description: "Compare approved recognition and coverage in two saved release reports offline.",
     usage:
-      "clarissimi release-report-diff --baseline <report.json> --current <report.json> [--json]",
+      "clarissimi release-report-diff --baseline <report.json> --current <report.json> [--repo <owner/name>] [--baseline-sha256 <digest>] [--require-comparable] [--require-confirmed-coverage] [--json]",
     flags: [
       {
         name: "baseline",
@@ -581,6 +581,24 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
         name: "current",
         description: "Read the current aggregate report or Action snapshot.",
         valueLabel: "path",
+      },
+      {
+        name: "repo",
+        description: "Select one GitHub repository in the saved reports.",
+        valueLabel: "owner/name",
+      },
+      {
+        name: "baseline-sha256",
+        description: "Check the SHA-256 of the exact baseline file bytes.",
+        valueLabel: "digest",
+      },
+      {
+        name: "require-comparable",
+        description: "Require comparable approval records and PR selections.",
+      },
+      {
+        name: "require-confirmed-coverage",
+        description: "Require complete tag confirmations in the current report.",
       },
       JSON_FLAG,
       HELP_FLAG,

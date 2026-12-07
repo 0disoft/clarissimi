@@ -181,6 +181,25 @@ the same rules as the Action. It reports ledger status and known confirmation co
 both sides. An unknown ledger produces unverified findings. The command reads only the two
 report files and prints its result without contacting GitHub or a provider.
 
+`--repo <owner/name>` limits the result and scope digest checks to one case-insensitive
+GitHub repository. Both input documents must still be structurally valid.
+`--baseline-sha256 <digest>` checks the baseline's exact bytes before JSON parsing. A byte
+mismatch marks approval comparison unverified for the selected repositories. The digest
+is advisory unless required comparability is enabled.
+
+`--require-comparable` applies the Action's comparability rule to each selected repository
+with PR selections. Unchanged and changed approvals pass on an identical, verified PR
+scope. A changed PR scope, an invalid or unavailable baseline, or an absent selection
+fails the policy. An unavailable current ledger uses the Action's ledger failure exit.
+Coverage-only entries do not count as comparable PR selections.
+
+`--require-confirmed-coverage` independently checks confirmed tag ranges in the current
+report. It groups ranges by repository and directed base/head SHA. A known partial entry
+takes precedence for a range, and a repository with no current confirmation is unknown.
+A complete range with zero selected PRs qualifies. In an unscoped run, repositories only
+in the baseline are outside the current coverage check. The policy applies to the ranges
+represented in the current report.
+
 `release-plan --scope <path> [--out <plan.json>]` reads the canonical ledger and draft inbox for
 each checkout, and observes both inputs and the ledger writer lock. It uses the candidate-only GitHub
 read budget and never calls a recognition provider while planning. It reports the observed PR

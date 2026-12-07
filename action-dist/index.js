@@ -5095,6 +5095,13 @@ function buildReleaseReportRepository(repository, pullRequests, ledgerStatus, se
 function hasValidReleaseReportScope(report) {
   return report.scopeSha256 === scopeDigest(report.repository, report.pullRequests);
 }
+function evaluateReleaseReportPolicy(currentLedger, comparisonStatus, requireComparable) {
+  if (currentLedger !== null && currentLedger !== "valid")
+    return "ledger_unavailable";
+  if (requireComparable && comparisonStatus !== "changed" && comparisonStatus !== "unchanged")
+    return "not_comparable";
+  return "pass";
+}
 function compareReleaseReport(current, baseline) {
   if ("issue" in baseline)
     return unverified(current, baseline.issue);
@@ -7034,7 +7041,7 @@ async function runActionReleaseReport(env, io) {
   const report = await readReleaseAcknowledgments(workspace, repository, pullRequests);
   const current = needsSnapshot ? buildReleaseReportRepository(repository, pullRequests, report.status, report.status === "valid" ? report.selectedRecords : []) : void 0;
   const comparison = current !== void 0 && baselinePath !== void 0 ? compareReleaseReport(current, await readBaseline(workspace, baselinePath, repository, baselineDigest)) : void 0;
-  const blocked = policy === "require-comparable" && comparison?.status !== "changed" && comparison?.status !== "unchanged";
+  const decision = evaluateReleaseReportPolicy(report.status, comparison?.status, policy === "require-comparable");
   const snapshot = current !== void 0 && snapshotPath !== void 0 ? renderPrettyJson({ schemaVersion: RELEASE_REPORT_SCHEMA, repositories: [current] }) : void 0;
   if (snapshot !== void 0 && Buffer.byteLength(snapshot) > MAX_RELEASE_REPORT_BYTES)
     throw new ActionUsageError("Release snapshot exceeds its 32 MiB limit.");
@@ -7048,7 +7055,7 @@ async function runActionReleaseReport(env, io) {
     await writeFile4(notesPath, markdown, { encoding: "utf8", flag: "wx", mode: 384 });
   }
   const summary = {
-    ok: report.status === "valid" && !blocked,
+    ok: decision === "pass",
     mode: "release-report",
     inputSource: "release_scope",
     draftCount: 0,
@@ -7071,12 +7078,12 @@ async function runActionReleaseReport(env, io) {
   await writeGitHubStepSummary(env.GITHUB_STEP_SUMMARY, summary, markdown);
   io.stdout(`${JSON.stringify(summary, null, 2)}
 `);
-  if (report.status !== "valid") {
+  if (decision === "ledger_unavailable") {
     io.stderr(`The canonical contribution ledger is ${report.status}. Release recognition could not be verified.
 `);
     return 4;
   }
-  if (blocked) {
+  if (decision === "not_comparable") {
     io.stderr("The current release selection could not be verified against the required baseline.\n");
     return 6;
   }

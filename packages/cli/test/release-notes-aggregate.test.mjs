@@ -146,6 +146,128 @@ test("aggregate preserves an empty confirmation as valid coverage without readin
   assert.match(await readFile(result.value.notesPath, "utf8"), /No pull requests were selected/);
 });
 
+test("confirmed candidate planning deduplicates bounded lookups and saves stageable scoped v1 plans", async (t) => {
+  const cwd = await workspace(t);
+  const core = await confirm(
+    cwd,
+    "core",
+    "sample/core",
+    "checkouts/core",
+    Array.from({ length: 26 }, (_, index) => index + 1),
+  );
+  const overlap = await confirm(cwd, "overlap", "sample/core", "checkouts/core", [25, 26, 27]);
+  const docs = await confirm(cwd, "docs", "sample/docs", "checkouts/docs", [4], true);
+  await writeFile(join(cwd, "checkouts/core/.clarissimi/contributions.jsonl"), "");
+  await writeFile(join(cwd, "checkouts/docs/.clarissimi/contributions.jsonl"), "");
+  const args = ["release-plan", "--confirmed", core, "--confirmed", overlap, "--confirmed", docs];
+
+  const seen = [];
+  const fetch = async (input) => {
+    const path = new URL(input).pathname;
+    const [, repository, prText, resource] =
+      /^\/repos\/(sample\/(?:core|docs))\/pulls\/(\d+)(?:\/(\w+))?$/.exec(path);
+    const pr = Number(prText);
+    if (resource === "comments") return Response.json([]);
+    if (resource === "reviews")
+      return Response.json([
+        {
+          id: 101,
+          state: "APPROVED",
+          body: "Verified the parser.",
+          user: { id: 22, login: "reviewer" },
+        },
+      ]);
+    assert.equal(resource, undefined);
+    seen.push([repository, pr]);
+    if (pr === 24) return new Response(null, { status: 403 });
+    return Response.json({
+      number: pr,
+      title: "Improve parser validation",
+      body: "Validated regression coverage.",
+      html_url: `https://github.com/${repository}/pull/${pr}`,
+      merged_at: "2026-07-08T00:00:00Z",
+      user: { id: 11, login: "author" },
+      labels: [],
+    });
+  };
+  const first = await run(cwd, [...args, "--out-dir", "first"], fetch);
+  assert.equal(first.code, 4);
+  assert.equal(first.value.schemaVersion, "clarissimi.confirmed-release-plan/v1");
+  assert.equal(first.value.batch, 1);
+  assert.equal(first.value.batchCount, 2);
+  assert.deepEqual(
+    seen,
+    Array.from({ length: 25 }, (_, index) => ["sample/core", index + 1]),
+  );
+  assert.deepEqual(first.value.unqueried, [
+    { repository: "sample/core", pullRequests: [26, 27] },
+    { repository: "sample/docs", pullRequests: [4] },
+  ]);
+  assert.equal(first.value.confirmations[2].status, "partial");
+  const denied = first.value.repositories[0].pullRequests[23];
+  assert.equal(denied.status, "unavailable");
+  assert.equal(denied.reason, "permission_denied");
+  assert.equal(first.value.parts.length, 2);
+  const overlapFirst = JSON.parse(await readFile(first.value.parts[1].planPath, "utf8"));
+  assert.equal(overlapFirst.ok, true);
+  assert.deepEqual(
+    overlapFirst.repositories[0].pullRequests.map((pr) => pr.pullRequestNumber),
+    [25],
+  );
+  assert.deepEqual(JSON.parse(await readFile(first.value.indexPath, "utf8")), first.value);
+
+  seen.length = 0;
+  const second = await run(cwd, [...args, "--batch", "2", "--out-dir", "second"], fetch);
+  assert.equal(second.code, 0, JSON.stringify(second.value));
+  assert.deepEqual(seen, [
+    ["sample/core", 26],
+    ["sample/core", 27],
+    ["sample/docs", 4],
+  ]);
+  const part = second.value.parts[0];
+  assert.match(part.scopePath, /scope-002\.json$/);
+  const saved = JSON.parse(await readFile(part.planPath, "utf8"));
+  assert.equal(saved.schemaVersion, "clarissimi.release-plan/v1");
+  assert.equal(saved.scopePath, part.scopePath);
+  assert.equal(saved.repositories[0].pullRequests[0].entries[1].accountId, "22");
+  const stage = [
+    "release-plan",
+    "--scope",
+    part.scopePath,
+    "--from-plan",
+    part.planPath,
+    "--repo",
+    part.repository,
+    "--candidate",
+    "26:22",
+  ];
+  const stale = await run(cwd, stage, async (input) =>
+    new URL(input).pathname.endsWith("/reviews") ? Response.json([]) : fetch(input),
+  );
+  assert.equal(stale.code, 6);
+  assert.equal(stale.value.code, "selection_changed");
+  const staged = await run(cwd, stage, fetch);
+  assert.equal(staged.code, 0, JSON.stringify(staged.value));
+  const draft = JSON.parse(await readFile(staged.value.stagedDraftPaths[0], "utf8"));
+  assert.equal(draft.contributor.id, "22");
+  assert.equal(draft.source.pullRequestNumber, 26);
+  assert.equal(draft.maintainerApprovalStatus, "draft");
+
+  assert.equal((await run(cwd, [...args, "--batch", "3", "--out-dir", "misuse"])).code, 1);
+  assert.equal(
+    (await run(cwd, [...args, "--scope", part.scopePath, "--out-dir", "misuse"])).code,
+    1,
+  );
+  assert.equal((await run(cwd, [...args, "--out-dir", "first"])).code, 1);
+  const modified = JSON.parse(await readFile(part.scopePath, "utf8"));
+  modified.repositories[0].pullRequests = [99];
+  await writeFile(part.scopePath, JSON.stringify(modified));
+  const tampered = await run(cwd, [...args, "--out-dir", "misuse"]);
+  assert.equal(tampered.code, 1);
+  assert.match(tampered.value.message, /SHA-256/);
+  await assert.rejects(readdir(join(cwd, "misuse")), { code: "ENOENT" });
+});
+
 async function workspace(t) {
   const cwd = await mkdtemp(join(tmpdir(), "clarissimi-release-aggregate-"));
   t.after(() => rm(cwd, { force: true, recursive: true }));
@@ -229,7 +351,7 @@ function record(pullRequestNumber, id, repository) {
   };
 }
 
-async function run(cwd, args) {
+async function run(cwd, args, fetch) {
   let stdout = "";
   let calls = 0;
   const code = await runCli([...args, "--json"], {
@@ -239,10 +361,12 @@ async function run(cwd, args) {
       stdout += part;
     },
     stderr: assert.fail,
-    fetch: async () => {
-      calls += 1;
-      throw new Error("unexpected network");
-    },
+    fetch:
+      fetch ??
+      (async () => {
+        calls += 1;
+        throw new Error("unexpected network");
+      }),
   });
   assert.equal(calls, 0);
   return { code, value: JSON.parse(stdout) };

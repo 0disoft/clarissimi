@@ -23,6 +23,37 @@ export async function readActionInputText(
   path: string,
   maxBytes = MAX_ACTION_JSON_BYTES,
 ): Promise<string> {
+  const { file, size } = await openActionInputFile(path, maxBytes);
+  try {
+    // Read at most the checked size plus one byte so growth cannot bypass the bound.
+    const buffer = Buffer.alloc(size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0) return buffer.toString("utf8", 0, offset);
+      offset += bytesRead;
+    }
+    throw new Error("Action JSON input grew while being read.");
+  } finally {
+    await file.close();
+  }
+}
+
+export async function* readActionInputChunks(path: string): AsyncIterable<Uint8Array> {
+  const { file, size } = await openActionInputFile(path, MAX_ACTION_JSON_BYTES);
+  try {
+    let bytes = 0;
+    for await (const chunk of file.createReadStream({ autoClose: false, end: size })) {
+      bytes += chunk.length;
+      if (bytes > size) throw new Error("Action JSON input grew while being read.");
+      yield chunk;
+    }
+  } finally {
+    await file.close();
+  }
+}
+
+async function openActionInputFile(path: string, maxBytes: number) {
   const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     const info = await file.stat();
@@ -33,17 +64,9 @@ export async function readActionInputText(
           : `Action input must be a regular file of at most ${maxBytes / 1024} KiB.`,
       );
     }
-
-    // Read at most the checked size plus one byte so growth cannot bypass the bound.
-    const buffer = Buffer.alloc(info.size + 1);
-    let offset = 0;
-    while (offset < buffer.length) {
-      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
-      if (bytesRead === 0) return buffer.toString("utf8", 0, offset);
-      offset += bytesRead;
-    }
-    throw new Error("Action JSON input grew while being read.");
-  } finally {
+    return { file, size: info.size };
+  } catch (error) {
     await file.close();
+    throw error;
   }
 }

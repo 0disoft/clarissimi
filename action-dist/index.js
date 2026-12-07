@@ -3934,13 +3934,9 @@ async function readActionJsonFile(path, maxBytes = MAX_ACTION_JSON_BYTES) {
   }
 }
 async function readActionInputText(path, maxBytes = MAX_ACTION_JSON_BYTES) {
-  const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  const { file, size } = await openActionInputFile(path, maxBytes);
   try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size > maxBytes) {
-      throw new Error(maxBytes === MAX_ACTION_JSON_BYTES ? "Action JSON input must be a regular file of at most 32 MiB." : `Action input must be a regular file of at most ${maxBytes / 1024} KiB.`);
-    }
-    const buffer = Buffer.alloc(info.size + 1);
+    const buffer = Buffer.alloc(size + 1);
     let offset = 0;
     while (offset < buffer.length) {
       const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
@@ -3951,6 +3947,33 @@ async function readActionInputText(path, maxBytes = MAX_ACTION_JSON_BYTES) {
     throw new Error("Action JSON input grew while being read.");
   } finally {
     await file.close();
+  }
+}
+async function* readActionInputChunks(path) {
+  const { file, size } = await openActionInputFile(path, MAX_ACTION_JSON_BYTES);
+  try {
+    let bytes = 0;
+    for await (const chunk of file.createReadStream({ autoClose: false, end: size })) {
+      bytes += chunk.length;
+      if (bytes > size)
+        throw new Error("Action JSON input grew while being read.");
+      yield chunk;
+    }
+  } finally {
+    await file.close();
+  }
+}
+async function openActionInputFile(path, maxBytes) {
+  const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size > maxBytes) {
+      throw new Error(maxBytes === MAX_ACTION_JSON_BYTES ? "Action JSON input must be a regular file of at most 32 MiB." : `Action input must be a regular file of at most ${maxBytes / 1024} KiB.`);
+    }
+    return { file, size: info.size };
+  } catch (error) {
+    await file.close();
+    throw error;
   }
 }
 
@@ -4443,35 +4466,94 @@ function sanitizePublicContributionRecord(assessment) {
 }
 function parseContributionsJsonl(input) {
   const records = [];
-  const text = input.replace(/^\uFEFF/, "");
-  text.split(/\r?\n/).forEach((line, index) => {
-    if (line.trim().length === 0) {
-      return;
-    }
-    const lineNumber = index + 1;
-    let parsed;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      throw new RendererValidationError(`Ledger JSONL contains invalid JSON on line ${lineNumber}.`, [
-        {
-          path: `$[${index}]`,
-          code: "invalid_json",
-          message: `Ledger line ${lineNumber} must be valid JSON.`
-        }
-      ]);
-    }
-    try {
-      records.push(normalizePublicContributionRecord(parsed, false));
-    } catch (error) {
-      if (!(error instanceof RendererValidationError)) {
-        throw error;
-      }
-      const field = error.issues[0]?.path;
-      throw new RendererValidationError(`Ledger record on line ${lineNumber} is invalid${field === void 0 ? "" : ` at ${field}`}. ${error.message}`, error.issues);
-    }
+  input.split(/\r?\n/).forEach((line, index) => {
+    const record = parseContributionLine(line, index);
+    if (record !== void 0)
+      records.push(record);
   });
   return records;
+}
+async function readScopedContributionRecords(chunks, repository, pullRequests) {
+  const selected = new Set(pullRequests);
+  const records = [];
+  const identities = /* @__PURE__ */ new Map();
+  let recordIndex = 0;
+  let firstDuplicate;
+  let firstUnsafe;
+  let lineIndex = 0;
+  const acceptLine = (line) => {
+    const record = parseContributionLine(line, lineIndex++);
+    if (record === void 0)
+      return;
+    if (firstDuplicate === void 0) {
+      const key = contributionIdentityKey(record);
+      const original = identities.get(key);
+      if (original === void 0)
+        identities.set(key, recordIndex);
+      else
+        firstDuplicate = duplicateRecords(recordIndex, original);
+    }
+    recordIndex += 1;
+    if (firstDuplicate === void 0 && firstUnsafe === void 0) {
+      try {
+        assertRepositorySafePublicRecord(record);
+      } catch (error) {
+        if (!(error instanceof RendererValidationError))
+          throw error;
+        firstUnsafe = error;
+      }
+    }
+    if (firstDuplicate === void 0 && firstUnsafe === void 0 && record.source.repository.toLowerCase() === repository && selected.has(record.source.pullRequestNumber))
+      records.push(record);
+  };
+  const decoder = new TextDecoder("utf8", { ignoreBOM: true });
+  const fragments = [];
+  for await (const chunk of chunks) {
+    const lines = decoder.decode(chunk, { stream: true }).split("\n");
+    if (lines.length === 1) {
+      fragments.push(lines[0]);
+      continue;
+    }
+    fragments.push(lines[0]);
+    acceptLine(fragments.join(""));
+    fragments.length = 0;
+    for (let index = 1; index < lines.length - 1; index += 1)
+      acceptLine(lines[index]);
+    fragments.push(lines.at(-1));
+  }
+  fragments.push(decoder.decode());
+  acceptLine(fragments.join(""));
+  if (firstDuplicate !== void 0)
+    throw firstDuplicate;
+  if (firstUnsafe !== void 0)
+    throw firstUnsafe;
+  return records;
+}
+function parseContributionLine(line, index) {
+  const text = index === 0 ? line.replace(/^\uFEFF/, "") : line;
+  if (text.trim().length === 0)
+    return void 0;
+  const lineNumber = index + 1;
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new RendererValidationError(`Ledger JSONL contains invalid JSON on line ${lineNumber}.`, [
+      {
+        path: `$[${index}]`,
+        code: "invalid_json",
+        message: `Ledger line ${lineNumber} must be valid JSON.`
+      }
+    ]);
+  }
+  try {
+    return normalizePublicContributionRecord(parsed, false);
+  } catch (error) {
+    if (!(error instanceof RendererValidationError))
+      throw error;
+    const field = error.issues[0]?.path;
+    throw new RendererValidationError(`Ledger record on line ${lineNumber} is invalid${field === void 0 ? "" : ` at ${field}`}. ${error.message}`, error.issues);
+  }
 }
 function stableStringify(value) {
   return JSON.stringify(sortJsonValue2(value));
@@ -4873,8 +4955,8 @@ function renderPreparedDerivedOutputs(records, markdownOptions) {
 }
 
 // packages/renderers/dist/release-notes.js
-function buildScopedReleaseNotesDocument(ledgers, window) {
-  return buildScopedReleaseNotes(ledgers, releaseRecords(ledgers), window);
+function buildScopedReleaseNotesFromRecords(sources, window) {
+  return buildScopedReleaseNotes(sources, sources, window);
 }
 function buildScopedReleaseNotes(selections, records, window) {
   const selection = selections.map(({ repository, pullRequests }) => ({
@@ -4889,10 +4971,6 @@ function buildScopedReleaseNotes(selections, records, window) {
     window: window ?? null,
     ...collectReleaseNotes(records, window === void 0 ? (mergedAt) => mergedAt ?? null : selectMergeDates(window), selected)
   };
-}
-function* releaseRecords(ledgers) {
-  for (const { repository, ledger } of ledgers)
-    yield { repository, records: ledger.append([]) };
 }
 function selectMergeDates(window) {
   const start = Date.parse(window.from);
@@ -4989,10 +5067,6 @@ function literalMarkdown(value) {
 }
 
 // packages/renderers/dist/release-report.js
-function selectReleaseReportRecords(records, repository, pullRequests) {
-  const selected = new Set(pullRequests);
-  return records.filter(({ source }) => source.repository.toLowerCase() === repository && selected.has(source.pullRequestNumber));
-}
 function buildReleaseReportRepository(repository, pullRequests, ledgerStatus, selectedRecords) {
   const selection = [...pullRequests].sort((left, right) => left - right);
   const records = selectedRecords.map((record) => ({
@@ -6948,7 +7022,7 @@ async function runActionReleaseReport(env, io) {
   if (snapshotPath !== void 0 && overlapsOutput(snapshotPath, [summaryPath, notesPath]) || baselinePath !== void 0 && overlapsOutput(baselinePath, [summaryPath, notesPath, snapshotPath]))
     throw new ActionUsageError("Release baseline and report artifacts must use separate file paths.");
   const needsSnapshot = snapshotPath !== void 0 || baselinePath !== void 0;
-  const report = await readReleaseAcknowledgments(workspace, repository, pullRequests, needsSnapshot);
+  const report = await readReleaseAcknowledgments(workspace, repository, pullRequests);
   const current = needsSnapshot ? buildReleaseReportRepository(repository, pullRequests, report.status, report.status === "valid" ? report.selectedRecords : []) : void 0;
   const comparison = current !== void 0 && baselinePath !== void 0 ? compareReleaseReport(current, await readBaseline(workspace, baselinePath, repository)) : void 0;
   const blocked = policy === "require-comparable" && comparison?.status !== "changed" && comparison?.status !== "unchanged";
@@ -7080,21 +7154,22 @@ async function resolveReportOutput(env, workspace, name, extension) {
   }
   throw new ActionUsageError(`${name} must name a new ${extension} file.`);
 }
-async function readReleaseAcknowledgments(workspace, repository, pullRequests, includeSnapshot) {
+async function readReleaseAcknowledgments(workspace, repository, pullRequests) {
   try {
     const path = join7(workspace, CONTRIBUTIONS_JSONL_PATH);
     await checkActionWorkspaceFile(workspace, path, "Canonical contribution ledger");
-    const ledger = IndexedContributionLedger.parse(await readActionInputText(path));
-    const document = buildScopedReleaseNotesDocument([{ repository, ledger, pullRequests }]);
-    const records = document.groups.flatMap(({ entries }) => entries);
-    const credited = new Set(records.map(({ pullRequestNumber }) => pullRequestNumber));
+    const selectedRecords = await readScopedContributionRecords(readActionInputChunks(path), repository, pullRequests);
+    const document = buildScopedReleaseNotesFromRecords([
+      { repository, records: selectedRecords, pullRequests }
+    ]);
+    const credited = new Set(selectedRecords.map(({ source }) => source.pullRequestNumber));
     return {
       status: "valid",
       included: pullRequests.filter((number) => credited.has(number)),
       pending: pullRequests.filter((number) => !credited.has(number)),
-      recordCount: records.length,
+      recordCount: selectedRecords.length,
       markdown: renderReleaseNotesMarkdown(document),
-      selectedRecords: includeSnapshot ? selectReleaseReportRecords(ledger.records, repository, pullRequests) : []
+      selectedRecords
     };
   } catch (error) {
     if (error instanceof RendererValidationError)

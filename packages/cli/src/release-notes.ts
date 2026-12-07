@@ -4,7 +4,7 @@ import {
   CONTRIBUTIONS_JSONL_PATH,
   RendererValidationError,
   buildReleaseNotesDocument,
-  buildScopedReleaseNotesDocument,
+  buildScopedReleaseNotesFromRecords,
   renderPrettyJson,
   renderReleaseNotesMarkdown,
 } from "@clarissimi/renderers";
@@ -12,7 +12,7 @@ import {
 import { CliUsageError, getBooleanFlag, getStringFlag, type ParsedArgs } from "./args.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import { writeTextFileExclusive, type CliIo } from "./io.js";
-import { readIndexedLedger } from "./ledger.js";
+import { readIndexedLedger, readScopedLedger } from "./ledger.js";
 import { writeFailure, writeOutput } from "./output.js";
 import { readReleaseScope, releaseOutputPath } from "./release-scope.js";
 
@@ -29,15 +29,7 @@ export async function runReleaseNotes(args: ParsedArgs, io: CliIo): Promise<CliE
 
   try {
     const notesPath = await releaseOutputPath(out, io, scope);
-    const ledgers = [];
-    for (const { root, repository, pullRequests } of scope.repositories) {
-      const ledger = await readIndexedLedger(join(root, CONTRIBUTIONS_JSONL_PATH));
-      ledgers.push({ repository, ledger, pullRequests });
-    }
-    const document =
-      window === undefined || scopePrs
-        ? buildScopedReleaseNotesDocument(ledgers, window)
-        : buildReleaseNotesDocument(ledgers, window);
+    const document = await readReleaseDocument(scope.repositories, scopePrs, window);
     await writeTextFileExclusive(
       notesPath,
       ext === ".md" ? renderReleaseNotesMarkdown(document) : renderPrettyJson(document),
@@ -69,6 +61,31 @@ export async function runReleaseNotes(args: ParsedArgs, io: CliIo): Promise<CliE
       ? CLI_EXIT_CODES.invalidLedger
       : CLI_EXIT_CODES.writeFailure;
   }
+}
+
+async function readReleaseDocument(
+  repositories: Awaited<ReturnType<typeof readReleaseScope>>["repositories"],
+  scopePrs: boolean,
+  window: ReturnType<typeof readDateWindow>,
+) {
+  if (scopePrs || window === undefined) {
+    const sources = [];
+    for (const { root, repository, pullRequests } of repositories) {
+      const records = await readScopedLedger(
+        join(root, CONTRIBUTIONS_JSONL_PATH),
+        repository,
+        pullRequests,
+      );
+      sources.push({ repository, pullRequests, records });
+    }
+    return buildScopedReleaseNotesFromRecords(sources, window);
+  }
+  const ledgers = [];
+  for (const { root, repository } of repositories) {
+    const ledger = await readIndexedLedger(join(root, CONTRIBUTIONS_JSONL_PATH));
+    ledgers.push({ repository, ledger });
+  }
+  return buildReleaseNotesDocument(ledgers, window);
 }
 
 function readDateWindow(args: ParsedArgs, scopePrs: boolean) {

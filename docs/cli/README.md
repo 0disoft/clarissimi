@@ -144,6 +144,19 @@ works with `release-notes --scope-prs` or the Action's `release-report` mode. Us
 when the local repository differs from the current directory. The output directory must be new
 and its parent must exist.
 
+Plan candidates across confirmed scopes in one batch:
+
+```sh
+clarissimi release-plan --confirmed confirmed/confirmed.json --confirmed docs-release/confirmed.json --out-dir plan-batch-1
+clarissimi release-plan --confirmed confirmed/confirmed.json --confirmed docs-release/confirmed.json --batch 2 --out-dir plan-batch-2
+```
+
+Use the second command when the first index reports a second batch. Each batch checks up to
+25 distinct repository and PR pairs in repository and PR-number order. Read `index.json` for
+candidate details, PRs outside the batch, and the scope/plan file pairs. Stage a candidate by
+passing its part's `scopePath` and `planPath` to `release-plan --scope ... --from-plan ...`
+with `--repo` and `--candidate`. The original scope part and its new v1 plan are used together.
+
 Combine split scopes or multiple checkouts by repeating `--confirmed`:
 
 ```sh
@@ -273,6 +286,7 @@ are read separately. If the result is unstable, rerun after the write completes.
 - `clarissimi render-page --out-dir <path>`
 - `clarissimi export-all-contributors --out <proposal.json>`
 - `clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...]`
+- `clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>]`
 - Release staging accepts `--progress <path> [--resume [--retry-provider]]`.
 - `clarissimi release-notes --scope <path> (--from <date> --until <date> | --scope-prs [--from <date> --until <date>]) --out <notes.md|notes.json>`
 - `clarissimi workspace-status --repo <path> [--repo <path> ...] [--consistent]`

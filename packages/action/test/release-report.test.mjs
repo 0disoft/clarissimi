@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -50,8 +50,13 @@ test("release-report uses the CLI's approved acknowledgments and only writes rep
 
 test("release-report marks uncheckable PRs as unknown, returns failure, and produces no Markdown artifact", async (t) => {
   const { root, ledger, env } = await checkout(t);
-  for (const [index, status] of ["missing", "invalid"].entries()) {
-    if (status === "invalid") await writeFile(ledger, "PRIVATE_BROKEN_RECORD");
+  for (const [index, status] of ["missing", "invalid", "unreadable"].entries()) {
+    if (status === "invalid")
+      await writeFile(
+        ledger,
+        JSON.stringify(record(42, "11", "parser-owner", "sample/core")) + "\nPRIVATE_BROKEN_RECORD",
+      );
+    if (status === "unreadable") await truncate(ledger, 32 * 1024 * 1024 + 1);
     const { code, stdout, stderr } = await run({
       ...env,
       INPUT_SUMMARY_PATH: `artifacts/report-${index}.json`,

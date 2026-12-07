@@ -6,6 +6,7 @@ export {
   assertUniqueContributionRecords,
   contributionIdentityKey,
   parseContributionsJsonl,
+  readScopedContributionRecords,
   renderContributionsJsonl,
   renderPrettyJson,
   stableStringify,

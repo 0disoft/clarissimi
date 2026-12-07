@@ -1,5 +1,39 @@
 # Validation
 
+## 2026-12-07 v1.16.0 scoped ledger reads and confirmed planning
+
+PR-scoped release notes, aggregate reports, and Action snapshots validate the full ledger while
+retaining selected public records. Stream fixtures split multibyte UTF-8 and a BOM across chunks,
+covered CRLF and legacy timestamps, and matched the buffered reader's error diagnostics for
+malformed, duplicate, or unsafe rows outside the selection. The Action refused a ledger above its
+existing 32 MiB limit.
+
+The confirmed planning fixture selected 28 distinct PRs across two repositories and overlapping
+scope parts. The first batch queried 25 and reported one unavailable lookup. The second queried the
+remaining 3. A v1 part plan staged a reviewer draft and rejected changed live evidence. Altered
+parts, invalid batch choices, and existing destinations were rejected before GitHub lookups.
+
+An Ubuntu WSL probe compared v1.15.0 with the candidate. Six date/PR Markdown and JSON CLI runs,
+four bundled Action runs, the aggregate report, and the single-scope plan matched byte for byte.
+The v1.15.0 CLI staged a reviewer draft from the candidate's v1 part plan.
+
+The scope benchmark selected five PRs from synthetic ledgers on Ubuntu WSL with Node 26.14.0.
+Three alternating samples per build excluded fixture creation from elapsed time and verified
+equal SHA-256 digests for generated artifacts. Peak RSS is the process high-water mark.
+
+| Records | Path            | Median elapsed, v1.15.0 → v1.16.0 | Median peak RSS, v1.15.0 → v1.16.0 |
+| ------: | --------------- | --------------------------------: | ---------------------------------: |
+|   1,000 | CLI aggregate   |                  511.2 → 429.7 ms |                    97.9 → 89.6 MiB |
+|   1,000 | Action snapshot |                  301.6 → 323.0 ms |                    97.4 → 89.6 MiB |
+|  10,000 | CLI aggregate   |              2,169.5 → 2,113.0 ms |                  178.2 → 121.7 MiB |
+|  10,000 | Action snapshot |              2,349.6 → 2,230.2 ms |                  176.3 → 122.3 MiB |
+
+Windows `check` passed 1,207 tests with zero failures and four POSIX permission skips. Ubuntu WSL
+`check` passed 1,208 tests with zero failures and one skip for unavailable PowerShell. Standalone
+CLI package verification passed on both. Lint, format, docs, smoke, migration checks, and Action
+bundle freshness passed. WSL release readiness also passed workflow lint and secret scanning.
+Hosted workflows, live GitHub requests, macOS, and publication were outside this run.
+
 ## 2026-12-07 v1.15.0 offline release report comparison
 
 The CLI compared saved v1 reports without GitHub, a provider, or a local contribution ledger.

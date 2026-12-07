@@ -466,12 +466,28 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     description:
       "Check recognition for selected PRs across local repositories or stage selected drafts.",
     usage:
-      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...] [--progress <path> [--resume [--retry-provider]]] [--json]",
+      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...] [--progress <path> [--resume [--retry-provider]]] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>] [--json]",
     flags: [
       {
         name: "scope",
         description: "Read the local repository and PR scope file.",
         valueLabel: "path",
+      },
+      {
+        name: "confirmed",
+        description: "Plan a batch across verified confirmation manifests.",
+        valueLabel: "confirmed.json",
+        repeatable: true,
+      },
+      {
+        name: "out-dir",
+        description: "Save the confirmed plan index and scoped v1 plans to a new directory.",
+        valueLabel: "directory",
+      },
+      {
+        name: "batch",
+        description: "Choose a confirmed plan batch, starting at 1.",
+        valueLabel: "number",
       },
       { name: "out", description: "Exclusively save the release plan JSON.", valueLabel: "path" },
       {

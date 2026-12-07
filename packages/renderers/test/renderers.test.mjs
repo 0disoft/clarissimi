@@ -4,6 +4,7 @@ import test from "node:test";
 import * as rendererExports from "../dist/index.js";
 import {
   CONTRIBUTIONS_JSONL_PATH,
+  IndexedContributionLedger,
   RENDERED_OUTPUT_PATHS,
   RendererValidationError,
   appendPublicContributionRecord,
@@ -13,6 +14,7 @@ import {
   deriveContributorProfiles,
   draftReviewPathForAssessment,
   parseContributionsJsonl,
+  readScopedContributionRecords,
   renderContributionsJsonl,
   renderContributorsJson,
   renderContributorsMarkdown,
@@ -65,6 +67,51 @@ test("renders approved assessments as parseable JSONL", () => {
   assert.equal(jsonl.endsWith("\n"), true);
   assert.equal(parsed.length, 1);
   assert.equal(parsed[0].publicRecognitionText, "Added regression coverage for the parser crash.");
+});
+
+test("scoped ledger streams preserve UTF-8, legacy dates, blanks, and buffered validation", async () => {
+  const selected = assessment({
+    publicRecognitionText: "파서 동작을 검증했습니다.",
+    source: { ...source, repository: "Example/Project", mergedAt: "2026-07-08T00:00:00Z" },
+  });
+  const unselected = assessment({ source: { ...source, pullRequestNumber: 43 } });
+  const text = "\uFEFF\r\n" + JSON.stringify(selected) + "\r\n \r\n" + JSON.stringify(unselected);
+
+  async function* chunks(input) {
+    for (const byte of Buffer.from(input)) yield Uint8Array.of(byte);
+  }
+  const read = (input) => readScopedContributionRecords(chunks(input), "example/project", [42]);
+  const expected = IndexedContributionLedger.parse(text).append([]).slice(0, 1);
+  assert.deepEqual(await read(text), expected);
+  assert.equal(expected[0].source.mergedAt, "2026-07-08T00:00:00.000Z");
+  assert.deepEqual(await read(""), []);
+
+  const unsafe = JSON.stringify({
+    ...unselected,
+    publicRecognitionText: "Contact owner@example.net for details.",
+  });
+  const duplicate = "\n" + JSON.stringify(unselected);
+  for (const invalid of [
+    text + "\n{",
+    text + duplicate,
+    JSON.stringify(selected) + "\n" + unsafe,
+    text + duplicate + "\n{",
+    text + "\n" + unsafe,
+  ]) {
+    let buffered;
+    assert.throws(
+      () => IndexedContributionLedger.parse(invalid).append([]),
+      (error) => {
+        buffered = error;
+        return error instanceof RendererValidationError;
+      },
+    );
+    await assert.rejects(read(invalid), (error) => {
+      assert.equal(error.message, buffered.message);
+      assert.deepEqual(error.issues, buffered.issues);
+      return true;
+    });
+  }
 });
 
 test("preserves claim evidence links in sanitized drafts and public ledger records", () => {

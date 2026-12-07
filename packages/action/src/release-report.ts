@@ -3,14 +3,13 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import {
   CONTRIBUTIONS_JSONL_PATH,
-  IndexedContributionLedger,
   RendererValidationError,
   buildReleaseReportRepository,
-  buildScopedReleaseNotesDocument,
+  buildScopedReleaseNotesFromRecords,
   compareReleaseReport,
+  readScopedContributionRecords,
   renderPrettyJson,
   renderReleaseNotesMarkdown,
-  selectReleaseReportRecords,
   type ReleaseReportBaseline,
 } from "@clarissimi/renderers";
 import {
@@ -23,7 +22,7 @@ import {
 
 import { readEnvInput } from "./environment.js";
 import { ActionUsageError } from "./errors.js";
-import { readActionInputText, readActionJsonFile } from "./json-input.js";
+import { readActionInputChunks, readActionJsonFile } from "./json-input.js";
 import { writeActionSummaryJson, writeGitHubOutputs, writeGitHubStepSummary } from "./output.js";
 import {
   checkActionWorkspaceFile,
@@ -82,12 +81,7 @@ export async function runActionReleaseReport(
     );
 
   const needsSnapshot = snapshotPath !== undefined || baselinePath !== undefined;
-  const report = await readReleaseAcknowledgments(
-    workspace,
-    repository,
-    pullRequests,
-    needsSnapshot,
-  );
+  const report = await readReleaseAcknowledgments(workspace, repository, pullRequests);
   const current = needsSnapshot
     ? buildReleaseReportRepository(
         repository,
@@ -271,24 +265,26 @@ async function readReleaseAcknowledgments(
   workspace: string,
   repository: string,
   pullRequests: readonly number[],
-  includeSnapshot: boolean,
 ) {
   try {
     const path = join(workspace, CONTRIBUTIONS_JSONL_PATH);
     await checkActionWorkspaceFile(workspace, path, "Canonical contribution ledger");
-    const ledger = IndexedContributionLedger.parse(await readActionInputText(path));
-    const document = buildScopedReleaseNotesDocument([{ repository, ledger, pullRequests }]);
-    const records = document.groups.flatMap(({ entries }) => entries);
-    const credited = new Set(records.map(({ pullRequestNumber }) => pullRequestNumber));
+    const selectedRecords = await readScopedContributionRecords(
+      readActionInputChunks(path),
+      repository,
+      pullRequests,
+    );
+    const document = buildScopedReleaseNotesFromRecords([
+      { repository, records: selectedRecords, pullRequests },
+    ]);
+    const credited = new Set(selectedRecords.map(({ source }) => source.pullRequestNumber));
     return {
       status: "valid",
       included: pullRequests.filter((number) => credited.has(number)),
       pending: pullRequests.filter((number) => !credited.has(number)),
-      recordCount: records.length,
+      recordCount: selectedRecords.length,
       markdown: renderReleaseNotesMarkdown(document),
-      selectedRecords: includeSnapshot
-        ? selectReleaseReportRecords(ledger.records, repository, pullRequests)
-        : [],
+      selectedRecords,
     } as const;
   } catch (error) {
     if (error instanceof RendererValidationError) return { status: "invalid" } as const;

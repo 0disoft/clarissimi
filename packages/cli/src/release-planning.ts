@@ -1,0 +1,192 @@
+import { canonicalJsonSha256 } from "@clarissimi/core";
+import {
+  GitHubApiClientError,
+  LiveGitHubCollectionError,
+  type GitHubContributorCandidate,
+  type LiveGitHubClient,
+} from "@clarissimi/github";
+import type { ContributorIdentity, EvidenceRef, RecognitionSource } from "@clarissimi/schemas";
+
+import { getBooleanFlag, type ParsedArgs } from "./args.js";
+import { collectCandidateSelections } from "./candidate-discovery.js";
+import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
+import type { CliIo } from "./io.js";
+import { pathKey } from "./paths.js";
+import {
+  describeInventory,
+  observeReleaseInventory,
+  recognitionStatus,
+} from "./release-inventory.js";
+import type { ReleaseRepository } from "./release-scope.js";
+import { RELEASE_PLAN_SCHEMA } from "./saved-release-plan.js";
+
+export const RELEASE_PLAN_COMMAND = "release-plan";
+export type PlannedRepository = Awaited<ReturnType<typeof planReleaseRepository>>;
+
+const EXIT_PRIORITY = [
+  CLI_EXIT_CODES.writeFailure,
+  CLI_EXIT_CODES.invalidLedger,
+  CLI_EXIT_CODES.policyRejection,
+  CLI_EXIT_CODES.providerFailure,
+] as const;
+
+export interface ReleaseActor {
+  readonly source: RecognitionSource;
+  readonly contributor: ContributorIdentity;
+  readonly roles: readonly ("author" | GitHubContributorCandidate["roles"][number])[];
+  readonly evidenceRefs: readonly EvidenceRef[];
+  readonly candidate: GitHubContributorCandidate | null;
+  readonly selectionToken: string;
+}
+
+export function releasePlanReport(
+  scopePath: string,
+  planPath: string | null,
+  repositories: readonly PlannedRepository[],
+) {
+  const exitCode = releasePlanningExitCode(repositories);
+  const report = {
+    ok: exitCode === CLI_EXIT_CODES.success,
+    command: RELEASE_PLAN_COMMAND,
+    schemaVersion: RELEASE_PLAN_SCHEMA,
+    scopePath,
+    planPath,
+    repositories,
+    message: `Checked release recognition in ${repositories.length} ${repositories.length === 1 ? "repository" : "repositories"}.`,
+  };
+  return { report, exitCode };
+}
+
+export function releasePlanningExitCode(repositories: readonly PlannedRepository[]): CliExitCode {
+  return (
+    EXIT_PRIORITY.find((code) => repositories.some((repo) => repo.exitCode === code)) ??
+    CLI_EXIT_CODES.success
+  );
+}
+
+export function renderPlannedRepositories(repositories: readonly PlannedRepository[]) {
+  return repositories.flatMap(({ root, repository, ledger, inbox, pullRequests }) => [
+    `${repository} (${root}) — ledger ${ledger.status}, inbox ${inbox.status}`,
+    ...pullRequests.flatMap(({ pullRequestNumber, status, entries, reason }) => [
+      `  PR #${pullRequestNumber}: ${status}${reason === undefined ? "" : ` (${reason})`}`,
+      ...entries.map((entry) => {
+        const statusLine = `    @${entry.login} (${entry.roles.join(", ")}): ${entry.status}`;
+        if (entry.status === "pending_review")
+          return `${statusLine} — ${entry.drafts.map(({ filename }) => JSON.stringify(filename)).join(", ")}`;
+        return entry.selectionToken === undefined
+          ? statusLine
+          : `${statusLine} — --candidate ${pullRequestNumber}:${entry.accountId} with --from-plan, or --select ${entry.selectionToken}`;
+      }),
+    ]),
+  ]);
+}
+
+export async function planReleaseRepository(repo: ReleaseRepository, client: LiveGitHubClient) {
+  const inventory = await observeReleaseInventory(repo.root);
+  const local = describeInventory(inventory);
+  const pullRequests = [];
+  for (const pullRequestNumber of repo.pullRequests) {
+    const { actors, ...result } = await readReleasePullRequest(repo, pullRequestNumber, client);
+    pullRequests.push({
+      pullRequestNumber,
+      ...result,
+      entries: actors.map((actor) => {
+        const {
+          contributor: { id, login },
+          roles,
+          evidenceRefs,
+          selectionToken,
+        } = actor;
+        const recognition = recognitionStatus(inventory, actor);
+        return {
+          accountId: id,
+          login,
+          roles,
+          evidenceRefs,
+          ...recognition,
+          selectionToken: recognition.status === "unrecorded" ? selectionToken : undefined,
+        };
+      }),
+    });
+  }
+  return {
+    ...repo,
+    ...local,
+    pullRequests,
+    exitCode:
+      local.exitCode ||
+      (pullRequests.some(({ status }) => status === "unavailable")
+        ? CLI_EXIT_CODES.providerFailure
+        : CLI_EXIT_CODES.success),
+  };
+}
+
+export async function readReleasePullRequest(
+  repo: ReleaseRepository,
+  number: number,
+  client: LiveGitHubClient,
+) {
+  try {
+    const { source, author, candidates, coverage } = await collectCandidateSelections(
+      client,
+      repo.repository,
+      number,
+    );
+    const actors: ReleaseActor[] = candidates.map((candidate) => ({
+      source,
+      candidate,
+      contributor: candidate.contributor,
+      roles: candidate.roles,
+      evidenceRefs: candidate.evidenceRefs,
+      selectionToken: releaseToken(repo, source, { candidate: candidate.selectionToken }),
+    }));
+    if (author !== null)
+      actors.unshift({
+        source,
+        contributor: author,
+        roles: ["author"],
+        candidate: null,
+        evidenceRefs: [
+          {
+            kind: "pull_request",
+            id: String(number),
+            url: `https://github.com/${repo.repository}/pull/${number}`,
+          },
+        ],
+        selectionToken: releaseToken(repo, source, { author }),
+      });
+    return {
+      status:
+        author === null || Object.values(coverage).some(Boolean)
+          ? ("partial" as const)
+          : ("complete" as const),
+      coverage: { ...coverage, authorUnavailable: author === null },
+      reason: undefined,
+      actors,
+    };
+  } catch (error) {
+    const reason =
+      error instanceof GitHubApiClientError || error instanceof LiveGitHubCollectionError
+        ? error.code
+        : "collection_failed";
+    return { status: "unavailable" as const, coverage: null, reason, actors: [] as ReleaseActor[] };
+  }
+}
+
+export function releaseToken(
+  repo: ReleaseRepository,
+  source: RecognitionSource,
+  identity: { author: ContributorIdentity } | { candidate: string },
+) {
+  const digest = canonicalJsonSha256({
+    schema: RELEASE_PLAN_SCHEMA,
+    root: pathKey(repo.root),
+    source,
+    identity,
+  });
+  return `${repo.repository}#${source.pullRequestNumber}:${digest}`;
+}
+
+export function reportOutput(io: CliIo, args: ParsedArgs, ok: boolean): CliIo {
+  return ok || getBooleanFlag(args, "json") ? io : { ...io, stdout: io.stderr };
+}

@@ -1,13 +1,6 @@
 import { extname, join } from "node:path";
 
-import { canonicalJsonSha256 } from "@clarissimi/core";
-import {
-  collectLiveMergedPullRequestEvidence,
-  GitHubApiClientError,
-  LiveGitHubCollectionError,
-  type GitHubContributorCandidate,
-  type LiveGitHubClient,
-} from "@clarissimi/github";
+import { collectLiveMergedPullRequestEvidence, type LiveGitHubClient } from "@clarissimi/github";
 import {
   CONTRIBUTIONS_JSONL_PATH,
   DRAFTS_DIR_PATH,
@@ -17,12 +10,7 @@ import {
   renderPrettyJson,
   toDraftReviewRecord,
 } from "@clarissimi/renderers";
-import type {
-  ContributionAssessment,
-  ContributorIdentity,
-  EvidenceRef,
-  RecognitionSource,
-} from "@clarissimi/schemas";
+import type { ContributionAssessment } from "@clarissimi/schemas";
 
 import {
   CliUsageError,
@@ -31,7 +19,7 @@ import {
   getStringFlag,
   type ParsedArgs,
 } from "./args.js";
-import { collectCandidateSelections, createCandidateGitHubClient } from "./candidate-discovery.js";
+import { createCandidateGitHubClient } from "./candidate-discovery.js";
 import {
   candidateDraftFilename,
   prepareCandidateDraft,
@@ -53,6 +41,23 @@ import {
 } from "./progress-files.js";
 import { createRecognitionProvider, recognitionProviderSettings } from "./provider.js";
 import {
+  observeReleaseInventory,
+  readReleaseInventory,
+  recognitionStatus,
+} from "./release-inventory.js";
+import { runConfirmedReleasePlan } from "./release-plan-confirmed.js";
+import {
+  RELEASE_PLAN_COMMAND as COMMAND,
+  planReleaseRepository,
+  readReleasePullRequest,
+  releasePlanReport,
+  releaseToken,
+  renderPlannedRepositories,
+  reportOutput,
+  type PlannedRepository,
+  type ReleaseActor,
+} from "./release-planning.js";
+import {
   ReleaseProgressWriteError,
   withReleaseProgress,
   type ReleaseDraftReceipt,
@@ -60,41 +65,15 @@ import {
   type ReleaseProgressSelection,
 } from "./release-progress.js";
 import {
-  describeInventory,
-  observeReleaseInventory,
-  readReleaseInventory,
-  recognitionStatus,
-} from "./release-inventory.js";
-import {
   isWithinDirectory,
   readReleaseScope,
   releaseOutputPath,
   type ReleaseRepository,
 } from "./release-scope.js";
-import {
-  RELEASE_PLAN_SCHEMA,
-  readSavedReleaseSelections,
-  type ReleaseSelection,
-} from "./saved-release-plan.js";
+import { readSavedReleaseSelections, type ReleaseSelection } from "./saved-release-plan.js";
 
-const COMMAND = "release-plan";
 const RECHECK_MESSAGE =
   "A selection is no longer eligible. Refresh the release plan and review the current recognition status before staging.";
-const EXIT_PRIORITY = [
-  CLI_EXIT_CODES.writeFailure,
-  CLI_EXIT_CODES.invalidLedger,
-  CLI_EXIT_CODES.policyRejection,
-  CLI_EXIT_CODES.providerFailure,
-] as const;
-
-interface ReleaseActor {
-  readonly source: RecognitionSource;
-  readonly contributor: ContributorIdentity;
-  readonly roles: readonly ("author" | GitHubContributorCandidate["roles"][number])[];
-  readonly evidenceRefs: readonly EvidenceRef[];
-  readonly candidate: GitHubContributorCandidate | null;
-  readonly selectionToken: string;
-}
 
 class ReleaseSelectionChangedError extends Error {}
 
@@ -108,6 +87,10 @@ interface ReleaseProgressOptions {
 }
 
 export async function runReleasePlan(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
+  const confirmed = getRepeatedStringFlag(args, "confirmed");
+  if (confirmed.length > 0) return runConfirmedReleasePlan(args, io, confirmed);
+  if (getStringFlag(args, "out-dir") !== undefined || getStringFlag(args, "batch") !== undefined)
+    throw new CliUsageError("--out-dir and --batch require --confirmed.");
   const scope = await readReleaseScope(args, io, true);
   const tokens = getRepeatedStringFlag(args, "select");
   const fromPlan = getStringFlag(args, "from-plan");
@@ -153,137 +136,21 @@ export async function runReleasePlan(args: ParsedArgs, io: CliIo): Promise<CliEx
 
   try {
     const planPath = out === undefined ? null : await releaseOutputPath(out, io, scope);
-    const repositories: Awaited<ReturnType<typeof planReleaseRepository>>[] = [];
+    const repositories: PlannedRepository[] = [];
     for (const repo of scope.repositories) {
       repositories.push(await planReleaseRepository(repo, client));
     }
-    const exitCode =
-      EXIT_PRIORITY.find((code) => repositories.some((repo) => repo.exitCode === code)) ??
-      CLI_EXIT_CODES.success;
-    const report = {
-      ok: exitCode === CLI_EXIT_CODES.success,
-      command: COMMAND,
-      schemaVersion: RELEASE_PLAN_SCHEMA,
-      scopePath: scope.scopePath,
-      planPath,
-      repositories,
-      message: `Checked release recognition in ${repositories.length} ${repositories.length === 1 ? "repository" : "repositories"}.`,
-    };
+    const { report, exitCode } = releasePlanReport(scope.scopePath, planPath, repositories);
     if (planPath !== null) await writeTextFileExclusive(planPath, renderPrettyJson(report));
     writeOutput(reportOutput(io, args, report.ok), args, report, [
       ...(planPath === null ? [] : [`Saved release plan: ${planPath}`]),
-      ...repositories.flatMap(({ root, repository, ledger, inbox, pullRequests }) => [
-        `${repository} (${root}) — ledger ${ledger.status}, inbox ${inbox.status}`,
-        ...pullRequests.flatMap(({ pullRequestNumber, status, entries, reason }) => [
-          `  PR #${pullRequestNumber}: ${status}${reason === undefined ? "" : ` (${reason})`}`,
-          ...entries.map((entry) => {
-            const statusLine = `    @${entry.login} (${entry.roles.join(", ")}): ${entry.status}`;
-            if (entry.status === "pending_review")
-              return `${statusLine} — ${entry.drafts.map(({ filename }) => JSON.stringify(filename)).join(", ")}`;
-            return entry.selectionToken === undefined
-              ? statusLine
-              : `${statusLine} — --candidate ${pullRequestNumber}:${entry.accountId} with --from-plan, or --select ${entry.selectionToken}`;
-          }),
-        ]),
-      ]),
+      ...renderPlannedRepositories(repositories),
     ]);
     return exitCode;
   } catch (error) {
     if (error instanceof CliUsageError) throw error;
     writeFailure(io, args, COMMAND, error);
     return CLI_EXIT_CODES.writeFailure;
-  }
-}
-
-async function planReleaseRepository(repo: ReleaseRepository, client: LiveGitHubClient) {
-  const inventory = await observeReleaseInventory(repo.root);
-  const local = describeInventory(inventory);
-  const pullRequests = [];
-  for (const pullRequestNumber of repo.pullRequests) {
-    const { actors, ...result } = await readReleasePullRequest(repo, pullRequestNumber, client);
-    pullRequests.push({
-      pullRequestNumber,
-      ...result,
-      entries: actors.map((actor) => {
-        const {
-          contributor: { id, login },
-          roles,
-          evidenceRefs,
-          selectionToken,
-        } = actor;
-        const recognition = recognitionStatus(inventory, actor);
-        return {
-          accountId: id,
-          login,
-          roles,
-          evidenceRefs,
-          ...recognition,
-          selectionToken: recognition.status === "unrecorded" ? selectionToken : undefined,
-        };
-      }),
-    });
-  }
-  return {
-    ...repo,
-    ...local,
-    pullRequests,
-    exitCode:
-      local.exitCode ||
-      (pullRequests.some(({ status }) => status === "unavailable")
-        ? CLI_EXIT_CODES.providerFailure
-        : CLI_EXIT_CODES.success),
-  };
-}
-
-async function readReleasePullRequest(
-  repo: ReleaseRepository,
-  number: number,
-  client: LiveGitHubClient,
-) {
-  try {
-    const { source, author, candidates, coverage } = await collectCandidateSelections(
-      client,
-      repo.repository,
-      number,
-    );
-    const actors: ReleaseActor[] = candidates.map((candidate) => ({
-      source,
-      candidate,
-      contributor: candidate.contributor,
-      roles: candidate.roles,
-      evidenceRefs: candidate.evidenceRefs,
-      selectionToken: releaseToken(repo, source, { candidate: candidate.selectionToken }),
-    }));
-    if (author !== null)
-      actors.unshift({
-        source,
-        contributor: author,
-        roles: ["author"],
-        candidate: null,
-        evidenceRefs: [
-          {
-            kind: "pull_request",
-            id: String(number),
-            url: `https://github.com/${repo.repository}/pull/${number}`,
-          },
-        ],
-        selectionToken: releaseToken(repo, source, { author }),
-      });
-    return {
-      status:
-        author === null || Object.values(coverage).some(Boolean)
-          ? ("partial" as const)
-          : ("complete" as const),
-      coverage: { ...coverage, authorUnavailable: author === null },
-      reason: undefined,
-      actors,
-    };
-  } catch (error) {
-    const reason =
-      error instanceof GitHubApiClientError || error instanceof LiveGitHubCollectionError
-        ? error.code
-        : "collection_failed";
-    return { status: "unavailable" as const, coverage: null, reason, actors: [] as ReleaseActor[] };
   }
 }
 
@@ -662,22 +529,4 @@ async function resolveProgressPath(
       );
   }
   return path;
-}
-
-function releaseToken(
-  repo: ReleaseRepository,
-  source: RecognitionSource,
-  identity: { author: ContributorIdentity } | { candidate: string },
-) {
-  const digest = canonicalJsonSha256({
-    schema: RELEASE_PLAN_SCHEMA,
-    root: pathKey(repo.root),
-    source,
-    identity,
-  });
-  return `${repo.repository}#${source.pullRequestNumber}:${digest}`;
-}
-
-function reportOutput(io: CliIo, args: ParsedArgs, ok: boolean): CliIo {
-  return ok || getBooleanFlag(args, "json") ? io : { ...io, stdout: io.stderr };
 }

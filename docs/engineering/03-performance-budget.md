@@ -68,6 +68,15 @@ catch stuck subprocesses or catastrophic file-I/O regressions; they are not file
 remain specific to the operating system, filesystem, storage device, antivirus state, machine
 load, and Node runtime that produced them.
 
+## PR-scoped release reporting
+
+Scoped notes, aggregate reports, and Action release reports retain public record data only for
+selected PRs. Whole-ledger row validation and duplicate identity tracking still apply. Report
+fixtures compare 5 selected PRs against 1,000- and 10,000-record ledgers and verify output bytes
+while sampling elapsed time and process peak RSS. Action release report inputs retain the 32 MiB
+ledger cap. Confirmed planning reads at most 25 distinct PRs per batch using the existing per-PR
+GitHub candidate limits, with one local inventory observation per checked-out repository.
+
 Hot paths:
 
 - `clarissimi recognize`

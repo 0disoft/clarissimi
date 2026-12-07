@@ -92,6 +92,10 @@ require that the same selection can be verified.
 Maintainers may compare two saved release reports locally. The comparison distinguishes selected
 repository and PR changes, changes to approved recognition, and gaps in ledger or commit coverage.
 
+Maintainers may plan candidates across confirmed scope parts in bounded batches. A single view
+shows queried candidates, GitHub lookup gaps, and PRs outside the chosen batch. Saved plans
+remain tied to their original scope parts for the existing staging workflow.
+
 ## Evidence Inputs
 
 Clarissimi may collect public repository evidence such as:

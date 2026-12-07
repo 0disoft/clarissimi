@@ -108,6 +108,9 @@ approval digests and comparison in `packages/renderers`, aggregate checkout I/O 
 and single-checkout snapshot I/O and policy enforcement in the Action.
 Offline report diffing reuses the renderer approval comparator. Schemas validate aggregate
 coverage metadata and the CLI owns reading and presenting the two saved reports.
+The CLI shares confirmation and scope loading between aggregate reports and confirmed planning.
+Renderers own streaming ledger row validation and PR projection. The CLI and Action supply file
+streams using their respective path and size policies.
 
 | Distribution                  | Status    | Owns                                                                                | Must Not Own                                                               |
 | ----------------------------- | --------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |

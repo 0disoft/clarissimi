@@ -373,6 +373,18 @@ async function verifyInstalledScopeConfirmation({
     join(cwd, "confirmed-thanks.json"),
   ]);
   assert.equal(confirmedNotes.included, 2);
+  const planned = await invoke(
+    "release-plan",
+    ["--confirmed", confirmed.confirmationPath, "--out-dir", join(cwd, "confirmed-plan")],
+    0,
+    ["--import", fixture],
+  );
+  assert.equal(planned.schemaVersion, "clarissimi.confirmed-release-plan/v1");
+  assert.deepEqual(planned.unqueried, []);
+  assert.equal(planned.parts[0].scopePath, confirmed.scopePaths[0]);
+  const part = JSON.parse(await readFile(planned.parts[0].planPath, "utf8"));
+  assert.equal(part.schemaVersion, "clarissimi.release-plan/v1");
+  assert.equal(part.repositories[0].pullRequests[0].pullRequestNumber, 42);
   const aggregate = await invoke("release-notes-aggregate", [
     "--confirmed",
     confirmed.confirmationPath,

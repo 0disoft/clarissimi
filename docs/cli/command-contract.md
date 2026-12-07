@@ -183,6 +183,19 @@ read budget and never calls a recognition provider while planning. It reports th
 author, reviewers, and linked-issue reporters and their state in the local ledger and inbox. It
 continues after an inaccessible PR or checkout. Choose a separate output file to save the report.
 
+`release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>]`
+validates 1 to 25 confirmation manifests and all their parts before requesting GitHub evidence.
+It orders up to 1,000 distinct repository/PR pairs by repository and numeric PR, and queries up to
+25 pairs per execution. `--batch` selects a one-based slice, defaulting to 1. Reuse the same
+confirmations with a new output directory for another batch. Empty confirmed selections yield an
+empty first batch without GitHub queries.
+
+The command writes `index.json` and one ordinary v1 plan per original scope part with PRs queried
+in that batch. Overlapping parts share the same lookup results. For staging, use `--scope` with
+the original part and `--from-plan` with its paired plan. This planning form does not take staging
+options. GitHub collection, inventory observation, and staging use the same rules as scope-based
+planning.
+
 `release-plan --scope <path> --select <token> [--select <token> ...]` accepts up to 25 unrecorded
 items from one checkout per invocation. It rechecks only selected PRs and validates every token
 before staging. A token binds the checkout and source to the account. Reviewer and reporter tokens

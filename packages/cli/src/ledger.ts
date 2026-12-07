@@ -1,10 +1,12 @@
-import { lstat, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import {
   CONTRIBUTORS_JSON_PATH,
   CONTRIBUTORS_MARKDOWN_PATH,
   IndexedContributionLedger,
+  readScopedContributionRecords,
   STATIC_DATA_JSON_PATH,
   RendererValidationError,
 } from "@clarissimi/renderers";
@@ -94,26 +96,57 @@ export async function readLedgerText(
   path: string,
   options: { readonly allowMissing?: boolean } = {},
 ): Promise<string> {
-  return inspectLedgerFile(path, options, readTextFile);
+  return inspectLedgerFile(path, options, readTextFile, "");
+}
+
+export async function readScopedLedger(
+  path: string,
+  repository: string,
+  pullRequests: readonly number[],
+) {
+  try {
+    return await inspectLedgerFile(
+      path,
+      {},
+      async (source) => {
+        const file = await open(source, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+        try {
+          if (!(await file.stat()).isFile()) throw invalidLedgerPath();
+          return await readScopedContributionRecords(
+            file.createReadStream({ autoClose: false }),
+            repository,
+            pullRequests,
+          );
+        } finally {
+          await file.close();
+        }
+      },
+      [],
+    );
+  } catch (error) {
+    if (error instanceof RendererValidationError) throw new CliLedgerValidationError(error);
+    throw error;
+  }
 }
 
 export async function assertLedgerFilePath(
   path: string,
   options: { readonly allowMissing?: boolean } = {},
 ): Promise<void> {
-  await inspectLedgerFile(path, options);
+  await inspectLedgerFile(path, options, () => undefined, undefined);
 }
 
-async function inspectLedgerFile(
+async function inspectLedgerFile<T>(
   path: string,
   options: { readonly allowMissing?: boolean },
-  readText?: (path: string) => Promise<string>,
-): Promise<string> {
+  read: (path: string) => T | Promise<T>,
+  missing: T,
+): Promise<T> {
   try {
     if (!(await stat(path)).isFile()) {
       throw invalidLedgerPath();
     }
-    return readText === undefined ? "" : await readText(path);
+    return await read(path);
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error)) {
       throw error;
@@ -128,7 +161,7 @@ async function inspectLedgerFile(
     // Windows can report ENOENT when a parent component is a file.
     await assertLedgerDirectoryParents(path);
     if (options.allowMissing === true) {
-      return "";
+      return missing;
     }
     throw new RendererValidationError("The selected canonical ledger file does not exist.", [
       {

@@ -133,6 +133,21 @@ Both aggregate reports and Action snapshots keep their v1 input format. The new
 An unknown or partial comparison remains an informational CLI result. The existing Action
 policies and output contract still apply to Action runs.
 
+## Scoped ledger reads and confirmed planning
+
+PR-scoped notes, aggregate reports, and Action release reports parse the ledger incrementally.
+The renderer checks every row and tracks identities across the entire file, including rows
+outside the selection. It retains public records only for selected PRs. Notes and Action
+snapshots use the same selected records. Date-window notes without a PR selection keep the
+existing ledger reader.
+
+`release-plan --confirmed` reuses the aggregate report's manifest and scope validation.
+It groups unique repository and PR pairs in deterministic batches of at most 25. A batch
+uses one local inventory per participating checkout and one candidate discovery per pair.
+The index identifies unqueried PRs and unavailable or partial lookups. Each checked scope
+part has its own v1 plan with the original scope path. Staging still verifies current
+eligibility and evidence through the existing `--scope` and `--from-plan` flow.
+
 ## Ownership and compatibility
 
 The CLI owns local scope, planning, and staging orchestration. GitHub owns bounded candidate

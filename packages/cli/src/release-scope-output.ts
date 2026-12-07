@@ -10,7 +10,7 @@ import {
 
 import { CliUsageError } from "./args.js";
 import { canonicalFilePath, resolveFromCwd, writeTextFilesAtomically, type CliIo } from "./io.js";
-import { isWithinDirectory, releaseOutputPath } from "./release-scope.js";
+import { isWithinDirectory, releaseOutputPath, type ReleaseRepository } from "./release-scope.js";
 
 export async function resolveReleaseScopeDirectory(
   io: CliIo,
@@ -96,4 +96,17 @@ export async function requireNewDirectory(path: string) {
     throw error;
   }
   throw new CliUsageError("--out-dir must name a new directory.");
+}
+
+export async function resolveNewReleaseOutputDirectory(
+  io: CliIo,
+  out: string,
+  repositories: readonly ReleaseRepository[],
+) {
+  const directory = await releaseOutputPath(out, io, { repositories });
+  const roots = [...repositories.map(({ root }) => root), await canonicalFilePath(io.cwd)];
+  if (roots.some((root) => isWithinDirectory(join(root, ".git"), directory)))
+    throw new CliUsageError("Save aggregate release reports outside Git metadata.");
+  await requireNewDirectory(resolveFromCwd(io.cwd, out));
+  return directory;
 }

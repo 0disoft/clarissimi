@@ -90,6 +90,14 @@ over-limit inboxes, or `4` for unavailable PR collection, in that order. `--out`
 reports. Both `--select` and `--from-plan` return `stagedDraftPaths`, or exit `6` with
 `code: selection_changed` when a live selection or local state fails the recheck. Invalid saved
 plans or unavailable choices in the saved plan have exit `1`.
+
+Confirmed planning emits `clarissimi.confirmed-release-plan/v1` to JSON stdout and
+`index.json`. It reports `batch`, `batchCount`, confirmation coverage, queried `repositories`,
+and `unqueried` PRs outside the batch. `parts` maps the original `scopePath` to its stageable v1
+`planPath` for the listed PRs. Unqueried PRs and partial confirmation coverage are informational.
+Lookup and inventory failures use the ordinary planning exit codes and still save the batch.
+Invalid manifests, batch numbers, or output directory choices exit `1`. Output I/O errors exit `7`.
+
 Successful release staging with `--progress` adds `progressFile` and `reusedDraftPaths` to the
 receipt. `stagedDraftPaths` includes all verified drafts in the invocation. A missing or
 changed completed draft, progress mismatch, or unknown provider result without explicit retry

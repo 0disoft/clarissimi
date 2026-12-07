@@ -225,45 +225,100 @@ function sanitizePublicContributionRecord(
 
 export function parseContributionsJsonl(input: string): readonly PublicContributionRecord[] {
   const records: PublicContributionRecord[] = [];
-
-  const text = input.replace(/^\uFEFF/, "");
-  text.split(/\r?\n/).forEach((line, index) => {
-    if (line.trim().length === 0) {
-      return;
-    }
-
-    const lineNumber = index + 1;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      throw new RendererValidationError(
-        `Ledger JSONL contains invalid JSON on line ${lineNumber}.`,
-        [
-          {
-            path: `$[${index}]`,
-            code: "invalid_json",
-            message: `Ledger line ${lineNumber} must be valid JSON.`,
-          },
-        ],
-      );
-    }
-
-    try {
-      records.push(normalizePublicContributionRecord(parsed, false));
-    } catch (error) {
-      if (!(error instanceof RendererValidationError)) {
-        throw error;
-      }
-      const field = error.issues[0]?.path;
-      throw new RendererValidationError(
-        `Ledger record on line ${lineNumber} is invalid${field === undefined ? "" : ` at ${field}`}. ${error.message}`,
-        error.issues,
-      );
-    }
+  input.split(/\r?\n/).forEach((line, index) => {
+    const record = parseContributionLine(line, index);
+    if (record !== undefined) records.push(record);
   });
-
   return records;
+}
+
+export async function readScopedContributionRecords(
+  chunks: AsyncIterable<Uint8Array>,
+  repository: string,
+  pullRequests: readonly number[],
+): Promise<readonly PublicContributionRecord[]> {
+  const selected = new Set(pullRequests);
+  const records: PublicContributionRecord[] = [];
+  const identities = new Map<string, number>();
+  let recordIndex = 0;
+  let firstDuplicate: RendererValidationError | undefined;
+  let firstUnsafe: RendererValidationError | undefined;
+  let lineIndex = 0;
+  const acceptLine = (line: string) => {
+    const record = parseContributionLine(line, lineIndex++);
+    if (record === undefined) return;
+    if (firstDuplicate === undefined) {
+      const key = contributionIdentityKey(record);
+      const original = identities.get(key);
+      if (original === undefined) identities.set(key, recordIndex);
+      else firstDuplicate = duplicateRecords(recordIndex, original);
+    }
+    recordIndex += 1;
+    if (firstDuplicate === undefined && firstUnsafe === undefined) {
+      try {
+        assertRepositorySafePublicRecord(record);
+      } catch (error) {
+        if (!(error instanceof RendererValidationError)) throw error;
+        firstUnsafe = error;
+      }
+    }
+    if (
+      firstDuplicate === undefined &&
+      firstUnsafe === undefined &&
+      record.source.repository.toLowerCase() === repository &&
+      selected.has(record.source.pullRequestNumber)
+    )
+      records.push(record);
+  };
+
+  const decoder = new TextDecoder("utf8", { ignoreBOM: true });
+  const fragments: string[] = [];
+  for await (const chunk of chunks) {
+    const lines = decoder.decode(chunk, { stream: true }).split("\n");
+    if (lines.length === 1) {
+      fragments.push(lines[0]!);
+      continue;
+    }
+    fragments.push(lines[0]!);
+    acceptLine(fragments.join(""));
+    fragments.length = 0;
+    for (let index = 1; index < lines.length - 1; index += 1) acceptLine(lines[index]!);
+    fragments.push(lines.at(-1)!);
+  }
+  fragments.push(decoder.decode());
+  acceptLine(fragments.join(""));
+  // Keep the buffered reader's diagnostic precedence: row format, duplicates, then public safety.
+  if (firstDuplicate !== undefined) throw firstDuplicate;
+  if (firstUnsafe !== undefined) throw firstUnsafe;
+  return records;
+}
+
+function parseContributionLine(line: string, index: number): PublicContributionRecord | undefined {
+  const text = index === 0 ? line.replace(/^\uFEFF/, "") : line;
+  if (text.trim().length === 0) return undefined;
+  const lineNumber = index + 1;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new RendererValidationError(`Ledger JSONL contains invalid JSON on line ${lineNumber}.`, [
+      {
+        path: `$[${index}]`,
+        code: "invalid_json",
+        message: `Ledger line ${lineNumber} must be valid JSON.`,
+      },
+    ]);
+  }
+  try {
+    return normalizePublicContributionRecord(parsed, false);
+  } catch (error) {
+    if (!(error instanceof RendererValidationError)) throw error;
+    const field = error.issues[0]?.path;
+    throw new RendererValidationError(
+      `Ledger record on line ${lineNumber} is invalid${field === undefined ? "" : ` at ${field}`}. ${error.message}`,
+      error.issues,
+    );
+  }
 }
 
 export function stableStringify(value: unknown): string {

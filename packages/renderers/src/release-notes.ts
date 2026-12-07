@@ -60,8 +60,9 @@ export function buildScopedReleaseNotesDocument(
 
 export function buildScopedReleaseNotesFromRecords(
   sources: readonly (ReleaseRecords & ReleaseSelection)[],
+  window?: ReleaseWindow,
 ) {
-  return buildScopedReleaseNotes(sources, sources);
+  return buildScopedReleaseNotes(sources, sources, window);
 }
 
 function buildScopedReleaseNotes(

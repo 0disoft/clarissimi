@@ -28,7 +28,11 @@ export type { ContributorPageOptions } from "./contributor-page.js";
 export * from "./analytics.js";
 export * from "./outputs.js";
 export { renderReviewPage } from "./review-page.js";
-export { buildReleaseNotesDocument, renderReleaseNotesMarkdown } from "./release-notes.js";
+export {
+  buildReleaseNotesDocument,
+  buildScopedReleaseNotesDocument,
+  renderReleaseNotesMarkdown,
+} from "./release-notes.js";
 export { AllContributorsDecisionsError } from "./all-contributors-review.js";
 export {
   AllContributorsConfigError,

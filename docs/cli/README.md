@@ -113,8 +113,8 @@ match. If a token is stale, list candidates again and review the result before s
 ### Release recognition and acknowledgments
 
 Create a scope JSON file with the local checkout and GitHub name for each repository. Relative
-paths start at the scope file. List merged PRs for the release plan. Release notes use merge
-dates, so the PR lists may be omitted when using the scope for notes alone.
+paths start at the scope file. List merged PRs for planning or PR-scoped acknowledgments.
+Date-based acknowledgments also accept a scope with no PR lists.
 
 ```json
 {
@@ -128,19 +128,31 @@ dates, so the PR lists may be omitted when using the scope for notes alone.
 
 ```sh
 clarissimi release-plan --scope release-scope.json --out recognition-plan.json
-clarissimi release-plan --scope release-scope.json --select "$selection_token"
-clarissimi release-notes --scope release-scope.json --from 2026-07-01 --until 2026-08-01 --out thanks.md
+clarissimi release-plan --scope release-scope.json --from-plan recognition-plan.json --repo owner/core --candidate 42:123456
+clarissimi release-notes --scope release-scope.json --scope-prs --out thanks.md
+clarissimi release-notes --scope release-scope.json --from 2026-07-01 --until 2026-08-01 --out monthly-thanks.md
 ```
 
 The plan checks recorded, pending, unrecorded, and unknown recognition per observed account and
-PR. Use the `selectionToken` value from an unrecorded entry. Repeat `--select` for more entries in
-the same local repository. Each selected item is checked again before staging in that repository's
-standard inbox. Review the generated drafts with `review-drafts` from that checkout. A missing or
+PR. For a saved plan, repeat `--candidate <pr:account-id>` for each unrecorded account in one
+repository. You can also repeat `--select <selectionToken>` to select entries directly. Each selected
+item is checked again before staging in that repository's standard inbox. Review the generated
+drafts with `review-drafts` from that checkout. A missing or
 unreadable ledger makes unconfirmed results unknown. `partial` PR coverage can include observed
 entries even when some review or issue reads could not be completed.
 
-The acknowledgment window includes the `--from` date and ends before the `--until` date, in UTC.
-Use `.md` or `.json` to choose the file format. Approvals without merge dates appear separately.
+Add `--progress <local-path>` to either staging form to save progress by candidate. To resume,
+repeat the same selections and add `--resume`. Finished drafts are checked locally and skipped.
+A draft saved to progress before the inbox write can be recovered without generating it again.
+If a provider call may have run before interruption, inspect the progress and use
+`--retry-provider` with `--resume` to permit another call. A force-stopped writer can leave a
+lock. Use the [local lock recovery procedure](../ops/backup-and-restore.md) before resuming.
+
+Use `--scope-prs` to include approved records for the listed PRs. Without a date window this
+includes approved records that have no merge date. Add both dates to narrow the PR selection to
+the UTC window. The date window includes the `--from` date and ends before the `--until` date.
+When a window applies, records without merge dates are listed separately. Use `.md` or `.json` to
+choose the file format.
 
 ### All Contributors export and workspace status
 
@@ -208,8 +220,9 @@ are read separately. If the result is unstable, rerun after the write completes.
 - `clarissimi rebuild`
 - `clarissimi render-page --out-dir <path>`
 - `clarissimi export-all-contributors --out <proposal.json>`
-- `clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ...]`
-- `clarissimi release-notes --scope <path> --from <date> --until <date> --out <notes.md|notes.json>`
+- `clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...]`
+- Release staging accepts `--progress <path> [--resume [--retry-provider]]`.
+- `clarissimi release-notes --scope <path> (--from <date> --until <date> | --scope-prs [--from <date> --until <date>]) --out <notes.md|notes.json>`
 - `clarissimi workspace-status --repo <path> [--repo <path> ...] [--consistent]`
 - `clarissimi analytics recent-share`
 - `clarissimi completion <bash|zsh|fish|powershell>`

@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 import type { GitHubCollectionCoverage } from "@clarissimi/github";
@@ -22,9 +20,17 @@ import {
   writeTextFilesAtomically,
 } from "./io.js";
 import { assertConfigIsSeparateFromOutputs, pathKey, pathsReferToSameFile } from "./paths.js";
+import {
+  MAX_DRAFT_BYTES,
+  assertRegularFile,
+  contentSha256,
+  parseProgressJson,
+  readRegularFile,
+} from "./progress-files.js";
+
+export { contentSha256 } from "./progress-files.js";
 
 const SCHEMA = "clarissimi.recognition-progress/v1";
-const MAX_DRAFT_BYTES = 512 * 1024;
 const MAX_PROGRESS_BYTES = 2 * 1024 * 1024;
 
 interface DraftReceipt {
@@ -72,10 +78,6 @@ export class RecognitionProgressProviderError extends Error {
       { cause },
     );
   }
-}
-
-export function contentSha256(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
 }
 
 export async function stageResumableBatch(options: BatchOptions) {
@@ -238,7 +240,7 @@ function verifyDraft(
     contentSha256(text) !== entry.sha256
   )
     throw new CliUsageError(`Draft for PR #${number} is missing or differs from saved progress.`);
-  const draft = toDraftReviewRecord(parseJson(text));
+  const draft = toDraftReviewRecord(parseProgressJson(text));
   if (
     draft.source.repository.toLowerCase() !== plan.repository.toLowerCase() ||
     draft.source.pullRequestNumber !== number ||
@@ -250,7 +252,7 @@ function verifyDraft(
 
 function parseProgress(text: string | undefined, plan: ProgressPlan): Entry[] {
   if (text === undefined) throw new CliUsageError("There is no progress file to resume.");
-  const value = parseJson(text);
+  const value = parseProgressJson(text);
   if (
     !isRecord(value) ||
     value.schemaVersion !== SCHEMA ||
@@ -323,41 +325,11 @@ function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-async function assertRegularFile(path: string, maxBytes: number): Promise<boolean> {
-  try {
-    const info = await lstat(path);
-    if (!info.isFile() || info.nlink > 1 || info.size > maxBytes)
-      throw new CliUsageError(
-        "Progress and its drafts must be regular bounded files without extra links.",
-      );
-    return true;
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
-    throw error;
-  }
-}
-
-async function readRegularFile(path: string, maxBytes: number): Promise<string | undefined> {
-  if (!(await assertRegularFile(path, maxBytes))) return undefined;
-  const bytes = await readFile(path, "utf8");
-  if (Buffer.byteLength(bytes) > maxBytes)
-    throw new CliUsageError("Progress or draft exceeds its byte limit.");
-  return bytes;
-}
-
 async function writeProgress(write: () => Promise<void>): Promise<void> {
   try {
     await write();
   } catch {
     throw new RecognitionProgressWriteError("Could not save the progress file.");
-  }
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new CliUsageError("Progress or saved draft is not valid JSON.");
   }
 }
 

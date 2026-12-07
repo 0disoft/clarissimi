@@ -91,7 +91,8 @@ files are left intact for the explicit approval step, which verifies current dra
 Both commands read a `clarissimi.release-scope/v1` JSON file of at most 256 KiB with distinct local
 paths and case-insensitively distinct GitHub repository names. Supply 1 to 25 repository entries
 with `path`, `repository`, and up to 25 unique positive integer PRs across the scope. `release-plan`
-requires `pullRequests` for each repository. `release-notes` accepts entries without PR lists.
+and `release-notes --scope-prs` require `pullRequests` for each repository.
+Date-based `release-notes` accepts entries without PR lists.
 Relative paths resolve from the scope file's directory.
 
 `release-plan --scope <path> [--out <plan.json>]` reads the canonical ledger and draft inbox for
@@ -110,11 +111,35 @@ config. The standard inbox must resolve inside the checkout. Before exclusive st
 rechecks local recognition under the existing ledger lock. Staging creates unapproved drafts for
 the ordinary review workflow.
 
+`release-plan --scope <path> --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id>`
+loads up to 25 distinct selections from a saved v1 plan of at most 16 MiB. Repeat `--candidate` for
+more accounts in the selected repository. It requires the same scope file and checkout as the
+saved plan and resolves only unrecorded entries. The observed token and account must still match
+when rechecked. The CLI derives all paths it writes from the current scope. Use a refreshed plan if
+the recheck fails. `--from-plan` cannot be combined with `--out` or `--select`.
+
+Release staging shares identical successful GitHub reads within the command. Queries with
+different limits or authorization scopes remain distinct. Add `--progress <path>` to either
+staging form to keep local progress outside generated outputs, the scope, saved plan, and inbox.
+Resume with the same checkout, ordered selection, and `--progress <path> --resume`.
+Completed drafts are checked against saved SHA-256 hashes. If a stored draft still needs writing,
+the command rechecks live selection and local eligibility, then writes it exclusively.
+Use `--retry-provider` with `--resume` to permit another attempt after an unknown provider outcome.
+Provider options must match for subsequent calls. Keep the progress file local. Inspect any
+changed, missing, or partial draft before proceeding. A force-stopped process may leave local
+locks. Follow the [lock recovery procedure](../ops/backup-and-restore.md).
+This option uses `clarissimi.release-progress/v1`; the `recognize` command keeps its own progress format.
+
 `release-notes --scope <path> --from <date> --until <date> --out <notes.md|notes.json>` reads the
 canonical approved ledgers offline. Calendar dates use `YYYY-MM-DD` UTC with an inclusive start
 and exclusive end. The report includes approved wording and HTTPS evidence links by contribution
 type. Records lacking `mergedAt` are identified separately without their recognition wording.
 This command and the planning output use exclusive file creation outside managed paths.
+
+`release-notes --scope <path> --scope-prs --out <notes.md|notes.json>` limits the same approved
+ledger projection to listed repository and PR pairs. With no date flags, selected records lacking
+`mergedAt` are included. Supply both date flags to intersect the PR selection with the date window
+and list matching undated records separately. Only the opt-in PR-scoped JSON uses v2.
 
 ### Local export and workspace status
 

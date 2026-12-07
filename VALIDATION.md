@@ -1,5 +1,61 @@
 # Validation
 
+## 2026-12-07 v1.10.0 release staging reads and resume
+
+In the mixed author and reviewer fixture for one PR, release staging used six GitHub GETs instead
+of nine. It shared PR metadata, reviews, and issue reads while keeping the distinct comment
+pagination limits. Candidate-only staging still used four reads. A failed shared read was retried
+by the next consumer in the same invocation.
+
+Resume tests covered a failure after the first staged draft, recovery on either side of the inbox
+write, an interrupted provider call, changes to saved drafts or selection, and protected progress
+paths. An installed CLI process was stopped after writing its first draft. After the exited owner's
+fixture lock was removed, the resumed command reused the first draft byte for byte and staged the
+remaining draft. Tests rejected mismatched drafts and verified that completed selections made no
+GitHub requests.
+
+The published CLI `1.8.1` and the candidate could each resume the other's existing
+`clarissimi.recognition-progress/v1` files without network calls or changes to the progress and
+draft bytes. The legacy one-off path also produced the same draft filename and bytes. Date-based
+Markdown, JSON v1 outputs, and their command summaries matched the published CLI byte for byte.
+
+On Windows, `check` passed type checking and 1,179 of 1,183 tests with zero failures. The four
+POSIX permission cases skipped on Windows passed in Ubuntu WSL. Windows also passed focused CLI
+and GitHub tests, lint, format, docs, smoke, migration compatibility, Action bundle freshness,
+installed standalone package verification, and whitespace checks. WSL also passed the build,
+focused CLI tests, release readiness, and installed package verification. GitHub and provider
+behavior used fixtures. Live services, macOS, and hosted CI were outside this verification.
+
+The product specification, ADR 0068, and CLI contracts document the additive staging flags and
+the separate `clarissimi.release-progress/v1` file format. The Action contract and bundle, existing
+assessment and plan formats, DB, dependencies, runner settings, and repository policy keep their
+prior contracts. Publication was outside this run.
+
+## 2026-12-07 v1.9.0 PR-scoped acknowledgments and saved release selections
+
+Release review tests passed for repository and PR filtering, optional UTC date intersection,
+selected records without merge dates, and exclusive output creation. Saved plan tests covered
+selection by repository, PR, and account, rejection of stale evidence and swapped account tokens,
+checkout mismatch, repeat staging, and handoff to the existing v1 review manifest. Selecting two
+candidates from one PR used four fixture GitHub reads and no changed-file or provider requests.
+
+An isolated install of public CLI `1.8.1` and the local standalone CLI produced byte-identical
+date-based Markdown and JSON v1 files, saved plan v1 JSON, and JSON command summaries for those
+operations. The local CLI staged an assessment from the saved 1.8.1 plan with the same filename and
+bytes as direct token staging in 1.8.1. The standard installed package verification also passed
+the new PR-scoped export and saved-plan selection.
+
+Windows `check` passed type checking and 1,175 of 1,179 tests with zero failures. The four POSIX
+permission tests skipped on Windows passed in Ubuntu WSL. WSL also passed the nine release review
+tests, release readiness, and installed package verification. Lint, format, docs, migration
+compatibility, smoke, Action bundle freshness, and whitespace checks passed. GitHub collection used
+fixtures. Live GitHub collection, macOS, and new hosted CI were outside this verification.
+
+The product specification, ADR 0068, and the CLI command and output contracts record this change.
+The new options extend the CLI surface. The existing date notes, saved plans, review manifests,
+assessments, Action bundle and contracts, DB, dependencies, runners, and repository policy retain
+their prior formats or behavior.
+
 ## 2026-12-06 v1.8.0 release recognition and acknowledgments
 
 The release fixtures checked local ledgers and draft inboxes across two repositories. They covered

@@ -145,6 +145,19 @@ test("release selections check only selected PRs, reject changed evidence, and s
       ),
     );
     assert.equal(api.requests.filter((path) => path.endsWith("/files")).length, 1);
+    assert.equal(api.requests.filter((path) => path.endsWith("/pulls/42")).length, 1);
+    assert.equal(api.requests.filter((path) => path.endsWith("/reviews")).length, 1);
+    assert.equal(api.requests.filter((path) => path.endsWith("/issues/7")).length, 1);
+    assert.equal(api.requests.filter((path) => path.endsWith("/comments")).length, 2);
+    assert.equal(api.requests.length, 6);
+    assert.deepEqual(Object.keys(staged.value), [
+      "ok",
+      "command",
+      "repository",
+      "root",
+      "stagedDraftPaths",
+      "message",
+    ]);
     const rows = await Promise.all(
       staged.value.stagedDraftPaths.map(async (path) => JSON.parse(await readFile(path, "utf8"))),
     );
@@ -194,6 +207,254 @@ test("a record written while staging is checked again before any release draft i
     assert.equal(staged.code, 6, staged.stdout);
     assert.equal(staged.value.code, "selection_changed");
     assert.deepEqual(staged.value.stagedDraftPaths, []);
+    assert.deepEqual(await readdir(join(cwd, "core/.clarissimi")), ["contributions.jsonl"]);
+  });
+});
+
+test("an incomplete candidate read can be retried by the full author collector", async () => {
+  await withTemp(async (cwd) => {
+    await writeScope(cwd, [scope("core", "sample/core", [42])]);
+    await putLedger(cwd, "core", []);
+    const planned = await run(cwd, planArgs, fixtureApi().fetch);
+    const { selectionToken } = planned.value.repositories[0].pullRequests[0].entries[0];
+    const api = fixtureApi();
+    let attempts = 0;
+    const result = await run(
+      cwd,
+      [...planArgs, "--select", selectionToken],
+      async (input, init) => {
+        if (new URL(input).pathname.endsWith("/reviews") && ++attempts === 1)
+          return new Response(null, { status: 503 });
+        return api.fetch(input, init);
+      },
+    );
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(attempts, 2);
+    assert.equal(api.requests.filter((path) => path.endsWith("/pulls/42")).length, 1);
+  });
+});
+
+test("a saved v1 plan stages only the selected repository, PR, and accounts", async () => {
+  await withTemp(async (cwd) => {
+    await writeScope(cwd, [
+      scope("core", "sample/core", [42, 43]),
+      scope("docs", "sample/docs", [42]),
+    ]);
+    await putLedger(cwd, "core", [record("sample/core", 42, "11", "author")]);
+    await putLedger(cwd, "docs", []);
+    const saved = await run(cwd, [...planArgs, "--out", "plan.json"], fixtureApi().fetch);
+    assert.equal(saved.code, 0, saved.stdout);
+    const fromPlan = [...planArgs, "--from-plan", "plan.json", "--repo", "Sample/Core"];
+    const chosen = [...fromPlan, "--candidate", "42:22", "--candidate", "42:33"];
+    assert.equal((await run(cwd, [...fromPlan, "--candidate", "42:11"])).code, 1);
+    assert.equal((await run(cwd, [...fromPlan, "--candidate", "42:99"])).code, 1);
+    assert.equal(
+      (await run(cwd, [...fromPlan, "--candidate", "42:22", "--candidate", "42:22"])).code,
+      1,
+    );
+    assert.equal((await run(cwd, [...chosen, "--out", "other.json"])).code, 1);
+    const stale = await run(cwd, chosen, fixtureApi({ reviewBody: "Revised evidence" }).fetch);
+    assert.equal(stale.code, 6, stale.stdout);
+    assert.equal(stale.value.code, "selection_changed");
+    assert.deepEqual(stale.value.stagedDraftPaths, []);
+    assert.deepEqual(await readdir(join(cwd, "core/.clarissimi")), ["contributions.jsonl"]);
+
+    const api = fixtureApi();
+    const staged = await run(cwd, chosen, api.fetch);
+    assert.equal(staged.code, 0, staged.stdout);
+    assert.equal(api.requests.length, 4);
+    assert.ok(
+      api.requests.every(
+        (path) => path.startsWith("/repos/sample/core/") && !path.includes("/pulls/43"),
+      ),
+    );
+    const drafts = await Promise.all(
+      staged.value.stagedDraftPaths.map(async (path) => JSON.parse(await readFile(path, "utf8"))),
+    );
+    assert.deepEqual(
+      drafts.map(({ schemaVersion, contributor, maintainerApprovalStatus }) => [
+        schemaVersion,
+        contributor.id,
+        maintainerApprovalStatus,
+      ]),
+      [
+        ["clarissimi.assessment/v1", "22", "draft"],
+        ["clarissimi.assessment/v1", "33", "draft"],
+      ],
+    );
+    const review = await run(join(cwd, "core"), ["review-drafts", "--review", "review.json"]);
+    assert.equal(review.value.manifest.schemaVersion, "clarissimi.review-batch/v1");
+    assert.equal(review.value.manifest.entries.length, 2);
+    assert.equal((await run(cwd, chosen, fixtureApi().fetch)).code, 6);
+    assert.deepEqual(await readdir(join(cwd, "docs/.clarissimi")), ["contributions.jsonl"]);
+  });
+});
+
+test("saved selection rejects a changed checkout and a token for a different account", async () => {
+  await withTemp(async (cwd) => {
+    await writeScope(cwd, [scope("core", "sample/core", [42])]);
+    await putLedger(cwd, "core", []);
+    const saved = await run(cwd, [...planArgs, "--out", "plan.json"], fixtureApi().fetch);
+    assert.equal(saved.code, 0, saved.stdout);
+    const choose = [
+      ...planArgs,
+      "--from-plan",
+      "plan.json",
+      "--repo",
+      "sample/core",
+      "--candidate",
+      "42:22",
+    ];
+    const entries = saved.value.repositories[0].pullRequests[0].entries;
+    entries[1].selectionToken = entries[2].selectionToken;
+    await writeFile(join(cwd, "plan.json"), JSON.stringify(saved.value));
+    const swapped = await run(cwd, choose, fixtureApi().fetch);
+    assert.equal(swapped.code, 6, swapped.stdout);
+    assert.equal(swapped.value.code, "selection_changed");
+    assert.deepEqual(swapped.value.stagedDraftPaths, []);
+
+    entries.push(entries[1]);
+    await writeFile(join(cwd, "plan.json"), JSON.stringify(saved.value));
+    assert.equal((await run(cwd, choose)).code, 1);
+    entries.pop();
+    await writeFile(join(cwd, "plan.json"), JSON.stringify(saved.value));
+    await putLedger(cwd, "other", []);
+    await writeScope(cwd, [scope("other", "sample/core", [42])]);
+    assert.equal((await run(cwd, choose)).code, 1);
+    assert.deepEqual(await readdir(join(cwd, "other/.clarissimi")), ["contributions.jsonl"]);
+    assert.deepEqual(await readdir(join(cwd, "core/.clarissimi")), ["contributions.jsonl"]);
+  });
+});
+
+test("release progress skips verified drafts and only recollects outstanding selections", async () => {
+  await withTemp(async (cwd) => {
+    await writeScope(cwd, [scope("core", "sample/core", [42, 43])]);
+    await putLedger(cwd, "core", []);
+    const saved = await run(cwd, [...planArgs, "--out", "plan.json"], fixtureApi().fetch);
+    assert.equal(saved.code, 0);
+    const args = [
+      ...planArgs,
+      "--from-plan",
+      "plan.json",
+      "--repo",
+      "sample/core",
+      "--candidate",
+      "42:22",
+      "--candidate",
+      "43:33",
+      "--progress",
+      "progress.json",
+    ];
+    const firstApi = fixtureApi({ failed: ["/repos/sample/core/pulls/43"] });
+    const first = await run(cwd, args, firstApi.fetch);
+    assert.equal(first.code, 6, first.stdout);
+    assert.equal(first.value.code, "selection_changed");
+    const [firstDraft] = first.value.stagedDraftPaths;
+    const firstBytes = await readFile(firstDraft, "utf8");
+    const progressPath = first.value.progressFile;
+    const before = JSON.parse(await readFile(progressPath, "utf8"));
+    assert.equal(before.schemaVersion, "clarissimi.release-progress/v1");
+    assert.deepEqual(
+      before.entries.map(({ status }) => status),
+      ["staged", "pending"],
+    );
+    assert.equal(before.entries[0].draft, undefined);
+    assert.equal((await run(cwd, args)).code, 1);
+    const changedSelection = [...args];
+    changedSelection[changedSelection.indexOf("43:33")] = "43:22";
+    assert.equal((await run(cwd, [...changedSelection, "--resume"])).code, 1);
+
+    const secondApi = fixtureApi();
+    const resumed = await run(cwd, [...args, "--resume"], secondApi.fetch);
+    assert.equal(resumed.code, 0, resumed.stdout);
+    assert.equal(secondApi.requests.length, 4);
+    assert.ok(secondApi.requests.every((path) => !path.includes("/pulls/42")));
+    assert.deepEqual(resumed.value.reusedDraftPaths, [firstDraft]);
+    assert.equal(resumed.value.stagedDraftPaths.length, 2);
+    assert.equal(await readFile(firstDraft, "utf8"), firstBytes);
+    const final = await run(cwd, [...args, "--resume"]);
+    assert.equal(final.code, 0, final.stdout);
+    assert.deepEqual(final.value.reusedDraftPaths, resumed.value.stagedDraftPaths);
+    assert.equal(await readFile(join(cwd, "core/.clarissimi/contributions.jsonl"), "utf8"), "");
+
+    await writeFile(firstDraft, "Maintainer edits.");
+    const drift = await run(cwd, [...args, "--resume"]);
+    assert.equal(drift.code, 1, drift.stdout);
+    assert.match(drift.value.message, /differs from saved release progress/);
+    assert.equal(await readFile(firstDraft, "utf8"), "Maintainer edits.");
+  });
+});
+
+test("release progress recovers saved author drafts on either side of the exclusive write", async () => {
+  await withTemp(async (cwd) => {
+    await writeScope(cwd, [scope("core", "sample/core", [42])]);
+    await putLedger(cwd, "core", []);
+    const planned = await run(cwd, planArgs, fixtureApi().fetch);
+    const author = planned.value.repositories[0].pullRequests[0].entries[0];
+    const args = [...planArgs, "--select", author.selectionToken, "--progress", "progress.json"];
+    const staged = await run(cwd, args, fixtureApi().fetch);
+    assert.equal(staged.code, 0, staged.stdout);
+    const [draftPath] = staged.value.stagedDraftPaths;
+    const { progressFile } = staged.value;
+    const stagedProgress = JSON.parse(await readFile(progressFile, "utf8"));
+    const text = await readFile(draftPath, "utf8");
+    async function saveState(entry) {
+      await writeFile(progressFile, JSON.stringify({ ...stagedProgress, entries: [entry] }));
+    }
+    const ready = { ...stagedProgress.entries[0], status: "ready", draft: text };
+    await saveState(ready);
+    const verified = await run(cwd, [...args, "--resume"]);
+    assert.equal(verified.code, 0, verified.stdout);
+    assert.deepEqual(verified.value.reusedDraftPaths, [draftPath]);
+
+    await saveState(ready);
+    await rm(draftPath);
+    const verifyApi = fixtureApi();
+    const recovered = await run(cwd, [...args, "--resume"], verifyApi.fetch);
+    assert.equal(recovered.code, 0, recovered.stdout);
+    assert.deepEqual(recovered.value.reusedDraftPaths, []);
+    assert.equal(await readFile(draftPath, "utf8"), text);
+    assert.equal(verifyApi.requests.length, 4);
+    assert.ok(verifyApi.requests.every((path) => !path.endsWith("/files")));
+
+    await rm(draftPath);
+    await saveState({ status: "assessing" });
+    const uncertain = await run(cwd, [...args, "--resume"]);
+    assert.equal(uncertain.code, 1, uncertain.stdout);
+    assert.match(uncertain.value.message, /--retry-provider/);
+    const denied = await run(cwd, [...args, "--retry-provider"]);
+    assert.equal(denied.code, 1, denied.stdout);
+    const retried = await run(cwd, [...args, "--resume", "--retry-provider"], fixtureApi().fetch);
+    assert.equal(retried.code, 0, retried.stdout);
+    assert.equal(await readFile(draftPath, "utf8"), text);
+  });
+});
+
+test("release progress is separate from saved plans and ledger locks", async () => {
+  await withTemp(async (cwd) => {
+    await writeScope(cwd, [scope("core", "sample/core", [42])]);
+    await putLedger(cwd, "core", []);
+    const saved = await run(cwd, [...planArgs, "--out", "plan.json"], fixtureApi().fetch);
+    assert.equal(saved.code, 0);
+    const chosen = [
+      ...planArgs,
+      "--from-plan",
+      "plan.json",
+      "--repo",
+      "sample/core",
+      "--candidate",
+      "42:22",
+    ];
+    for (const path of [
+      "plan.json",
+      "scope.json",
+      "core/.clarissimi/contributions.jsonl",
+      "core/.clarissimi/contributions.jsonl.lock",
+      "core/.clarissimi/drafts/progress.json",
+    ]) {
+      const result = await run(cwd, [...chosen, "--progress", path]);
+      assert.equal(result.code, 1, result.stdout);
+    }
     assert.deepEqual(await readdir(join(cwd, "core/.clarissimi")), ["contributions.jsonl"]);
   });
 });
@@ -281,6 +542,83 @@ test("release commands reject invalid scopes, calendar dates, and managed output
       1,
     );
     assert.deepEqual(await readdir(cwd), ["scope.json"]);
+  });
+});
+
+test("PR-scoped acknowledgments filter by repository and PR, with an optional date window", async () => {
+  await withTemp(async (cwd) => {
+    await writeScope(cwd, [
+      scope("docs", "sample/docs", [43]),
+      scope("core", "sample/core", [44, 42]),
+    ]);
+    const undated = record("sample/core", 44, "33", "legacy");
+    delete undated.source.mergedAt;
+    await putLedger(cwd, "core", [
+      record("Sample/Core", 42, "11", "core-selected"),
+      record("sample/core", 43, "22", "core-unselected"),
+      undated,
+    ]);
+    await putLedger(cwd, "docs", [
+      record("sample/docs", 42, "11", "docs-unselected"),
+      record("sample/docs", 43, "22", "at-end", "2026-08-01T00:00:00.000Z"),
+    ]);
+    const prNotes = ["release-notes", "--scope", "scope.json", "--scope-prs"];
+    const save = await run(cwd, [...prNotes, "--out", "selected.json"]);
+    assert.equal(save.code, 0, save.stdout);
+    assert.equal(save.value.included, 3);
+    const result = JSON.parse(await readFile(join(cwd, "selected.json"), "utf8"));
+    assert.equal(result.schemaVersion, "clarissimi.release-notes/v2");
+    assert.equal(result.window, null);
+    assert.deepEqual(result.selection, [
+      { repository: "sample/core", pullRequests: [42, 44] },
+      { repository: "sample/docs", pullRequests: [43] },
+    ]);
+    assert.deepEqual(
+      result.groups[0].entries.map(({ repository, pullRequestNumber, login, mergedAt }) => [
+        repository,
+        pullRequestNumber,
+        login,
+        mergedAt,
+      ]),
+      [
+        ["sample/core", 42, "core-selected", "2026-07-08T00:00:00.000Z"],
+        ["sample/core", 44, "legacy", null],
+        ["sample/docs", 43, "at-end", "2026-08-01T00:00:00.000Z"],
+      ],
+    );
+    assert.deepEqual(result.undated, []);
+    const intersection = await run(cwd, [...notesArgs, "--scope-prs", "--out", "intersection.md"]);
+    assert.equal(intersection.value.included, 1);
+    assert.equal(intersection.value.excludedWithoutMergedAt, 1);
+    const markdown = await readFile(join(cwd, "intersection.md"), "utf8");
+    assert.match(markdown, /Selected pull requests:/);
+    assert.match(markdown, /core\\-selected/);
+    assert.match(markdown, /Records without a merge date/);
+    assert.doesNotMatch(markdown, /core\\-unselected|docs\\-unselected|at\\-end/);
+    assert.equal(
+      (await run(cwd, [...prNotes, "--from", "2026-07-01", "--out", "bad.json"])).code,
+      1,
+    );
+    assert.equal((await run(cwd, [...prNotes, "--out", "selected.json"])).code, 7);
+
+    const legacy = await run(cwd, [...notesArgs, "--out", "legacy.json"]);
+    assert.equal(legacy.value.included, 3);
+    assert.equal(legacy.value.selection, undefined);
+    const legacyDocument = JSON.parse(await readFile(join(cwd, "legacy.json"), "utf8"));
+    assert.equal(legacyDocument.schemaVersion, "clarissimi.release-notes/v1");
+    assert.deepEqual(Object.keys(legacyDocument).sort(), [
+      "groups",
+      "repositories",
+      "schemaVersion",
+      "undated",
+      "window",
+    ]);
+    assert.deepEqual(
+      legacyDocument.groups[0].entries.map(({ login }) => login),
+      ["core-selected", "core-unselected", "docs-unselected"],
+    );
+    await writeScope(cwd, [scope("docs", "sample/docs")]);
+    assert.equal((await run(cwd, [...prNotes, "--out", "missing-prs.json"])).code, 1);
   });
 });
 

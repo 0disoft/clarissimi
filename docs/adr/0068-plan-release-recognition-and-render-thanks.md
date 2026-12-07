@@ -23,6 +23,31 @@ before exclusive draft creation. These drafts use the existing review and approv
 range. It writes local Markdown or JSON grouped by contribution type and reports undated records
 separately. The notes render the approved public wording and checked evidence links.
 
+## PR-scoped acknowledgments and saved plan selection
+
+An opt-in PR-scoped export matches approved records by GitHub repository and PR number from the
+scope. An optional UTC merge-date window further limits that selection. Without a window, a selected
+record can be credited even when its merge date is absent. The PR-scoped JSON document uses
+`clarissimi.release-notes/v2`. The date-based export keeps its existing v1 format and behavior.
+
+A saved `clarissimi.release-plan/v1` report can supply the observed tokens for a maintainer's
+explicit checkout, PR, and account selections. The current scope owns all filesystem targets.
+Only entries marked unrecorded in the saved plan are selectable, and the existing staging
+rechecks the live identity, token, ledger, and draft inbox before any selected draft can be written.
+The saved report alone grants no approval.
+
+## Resumable release staging
+
+Release staging reuses successful GitHub reads for identical requests within one invocation,
+including the authorization scope and pagination parameters in the key. A new invocation
+rechecks outstanding selections. Release staging can opt into a local
+`clarissimi.release-progress/v1` journal for the same checkout and ordered selection tokens.
+The journal saves a draft and its hash before inbox creation, then keeps a receipt once the
+draft is staged. Resume verifies completed receipts without collecting their evidence again.
+Before writing a saved draft that is still absent, it rechecks the selected account and local
+eligibility. An unknown provider result requires explicit retry. The existing
+`clarissimi.recognition-progress/v1` format continues to serve `recognize`.
+
 ## Ownership and compatibility
 
 The CLI owns local scope, planning, and staging orchestration. GitHub owns bounded candidate

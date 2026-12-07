@@ -195,7 +195,15 @@ async function verifyInstalledReleaseReview(invoke, cwd, fixture, ledgerPath, le
   );
   const pick = docs.pullRequests[0].entries.find(({ accountId }) => accountId === "22");
   assert.equal(pick.status, "unrecorded");
-  const selected = [...scope, "--select", pick.selectionToken];
+  const selected = [
+    ...scope,
+    "--from-plan",
+    planPath,
+    "--repo",
+    "sample/docs",
+    "--candidate",
+    "42:22",
+  ];
   const staged = await invoke("release-plan", selected, 0, ["--import", fixture]);
   assert.deepEqual(staged.stagedDraftPaths.map(dirname), [
     await realpath(join(secondRoot, ".clarissimi", "drafts")),
@@ -206,6 +214,26 @@ async function verifyInstalledReleaseReview(invoke, cwd, fixture, ledgerPath, le
   assert.equal(
     (await invoke("release-plan", selected, 6, ["--import", fixture])).code,
     "selection_changed",
+  );
+  const progress = [
+    ...scope,
+    "--from-plan",
+    planPath,
+    "--repo",
+    "sample/docs",
+    "--candidate",
+    "42:33",
+    "--progress",
+    join(cwd, "release-progress.json"),
+  ];
+  const journal = await invoke("release-plan", progress, 0, ["--import", fixture]);
+  assert.deepEqual(journal.reusedDraftPaths, []);
+  const resumed = await invoke("release-plan", [...progress, "--resume"], 0, ["--import", fixture]);
+  assert.deepEqual(resumed.reusedDraftPaths, journal.stagedDraftPaths);
+  assert.deepEqual(resumed.stagedDraftPaths, journal.stagedDraftPaths);
+  assert.equal(
+    JSON.parse(await readFile(resumed.progressFile, "utf8")).schemaVersion,
+    "clarissimi.release-progress/v1",
   );
   const notesPath = join(cwd, "release-thanks.md");
   const notes = await invoke("release-notes", [
@@ -222,6 +250,21 @@ async function verifyInstalledReleaseReview(invoke, cwd, fixture, ledgerPath, le
   assert.match(rendered, /reviewer.*github\.com\/sample\/project\/pull\/42#pullrequestreview-101/);
   assert.match(rendered, /reporter.*github\.com\/sample\/project\/issues\/7/);
   assert.doesNotMatch(rendered, /sample\/docs#42/);
+  const selectedNotesPath = join(cwd, "selected-release-thanks.json");
+  const selectedNotes = await invoke("release-notes", [
+    ...scope,
+    "--scope-prs",
+    "--out",
+    selectedNotesPath,
+  ]);
+  assert.equal(selectedNotes.included, 2);
+  const document = JSON.parse(await readFile(selectedNotesPath, "utf8"));
+  assert.equal(document.schemaVersion, "clarissimi.release-notes/v2");
+  assert.equal(document.window, null);
+  assert.deepEqual(document.selection, [
+    { repository: "sample/docs", pullRequests: [42] },
+    { repository: "sample/project", pullRequests: [42] },
+  ]);
   assert.equal(await readFile(secondLedger, "utf8"), "");
   assert.equal(await readFile(ledgerPath, "utf8"), ledger);
 }

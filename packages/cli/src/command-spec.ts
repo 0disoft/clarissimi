@@ -398,7 +398,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     description:
       "Check recognition for selected PRs across local repositories or stage selected drafts.",
     usage:
-      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ...] [--json]",
+      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...] [--progress <path> [--resume [--retry-provider]]] [--json]",
     flags: [
       {
         name: "scope",
@@ -412,6 +412,25 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
         valueLabel: "token",
         repeatable: true,
       },
+      {
+        name: "from-plan",
+        description: "Read selection tokens from a saved release plan.",
+        valueLabel: "path",
+      },
+      {
+        name: "repo",
+        description: "Select one GitHub repository from the saved plan.",
+        valueLabel: "owner/name",
+      },
+      {
+        name: "candidate",
+        description: "Select a PR number and GitHub account ID from the saved plan.",
+        valueLabel: "pr:account-id",
+        repeatable: true,
+      },
+      { name: "progress", description: "Record release staging progress.", valueLabel: "path" },
+      { name: "resume", description: "Resume the same release selections." },
+      { name: "retry-provider", description: "Allow retry after an unknown provider result." },
       JSON_FLAG,
       HELP_FLAG,
     ],
@@ -419,11 +438,12 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
   {
     name: "release-notes",
     description:
-      "Create Markdown or JSON acknowledgments from approved records within a merge-date window.",
+      "Create Markdown or JSON acknowledgments from approved records for a date window or selected PRs.",
     usage:
-      "clarissimi release-notes --scope <path> --from <date> --until <date> --out <notes.md|notes.json> [--json]",
+      "clarissimi release-notes --scope <path> (--from <date> --until <date> | --scope-prs [--from <date> --until <date>]) --out <notes.md|notes.json> [--json]",
     flags: [
       { name: "scope", description: "Read the local repository scope file.", valueLabel: "path" },
+      { name: "scope-prs", description: "Limit acknowledgments to PRs listed in the scope." },
       {
         name: "from",
         description: "Include merges starting on this UTC date (YYYY-MM-DD).",

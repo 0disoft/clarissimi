@@ -64,6 +64,12 @@ the inputs cannot be checked and supports explicit selection of missing recognit
 Maintainers may also render approved wording and evidence links as a local release thank-you
 draft for an explicit repository scope and merge-date range.
 
+Maintainers may select PR and account pairs from a saved release plan and stage them after the
+same eligibility rechecks as direct token selection. They may export approved acknowledgments for
+the exact PRs in a release scope, with an optional merge-date window.
+Opt-in release staging progress can resume the same selection after interruption and verify
+already staged drafts without asking the provider to create them again.
+
 ## Evidence Inputs
 
 Clarissimi may collect public repository evidence such as:

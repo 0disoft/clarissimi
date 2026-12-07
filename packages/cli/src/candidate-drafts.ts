@@ -57,15 +57,20 @@ export function prepareCandidateDraft(
     maintainerApprovalStatus: "draft",
     source,
   };
-  const repository = source.repository.toLowerCase();
-  const accountKey = createHash("sha256")
-    .update(JSON.stringify([repository, candidate.contributor.id]))
-    .digest("hex");
-  const sourceFilename = draftReviewFilename({ ...assessment, source: { ...source, repository } });
   return {
-    filename: `${sourceFilename.slice(0, -5)}-candidate-${accountKey}.json`,
+    filename: candidateDraftFilename(assessment),
     content: renderDraftReviewJson(assessment),
   };
+}
+
+export function candidateDraftFilename(assessment: ContributionAssessment): string {
+  const { source, contributor } = assessment;
+  const repository = source.repository.toLowerCase();
+  const accountKey = createHash("sha256")
+    .update(JSON.stringify([repository, contributor.id]))
+    .digest("hex");
+  const sourceFilename = draftReviewFilename({ ...assessment, source: { ...source, repository } });
+  return `${sourceFilename.slice(0, -5)}-candidate-${accountKey}.json`;
 }
 
 export async function writeCandidateDrafts(

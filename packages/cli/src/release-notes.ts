@@ -4,11 +4,12 @@ import {
   CONTRIBUTIONS_JSONL_PATH,
   RendererValidationError,
   buildReleaseNotesDocument,
+  buildScopedReleaseNotesDocument,
   renderPrettyJson,
   renderReleaseNotesMarkdown,
 } from "@clarissimi/renderers";
 
-import { CliUsageError, getStringFlag, type ParsedArgs } from "./args.js";
+import { CliUsageError, getBooleanFlag, getStringFlag, type ParsedArgs } from "./args.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import { writeTextFileExclusive, type CliIo } from "./io.js";
 import { readIndexedLedger } from "./ledger.js";
@@ -18,10 +19,9 @@ import { readReleaseScope, releaseOutputPath } from "./release-scope.js";
 const COMMAND = "release-notes";
 
 export async function runReleaseNotes(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
-  const scope = await readReleaseScope(args, io, false);
-  const from = calendarDate(getStringFlag(args, "from"), "from");
-  const until = calendarDate(getStringFlag(args, "until"), "until");
-  if (from >= until) throw new CliUsageError("--until must be later than --from.");
+  const scopePrs = getBooleanFlag(args, "scope-prs");
+  const scope = await readReleaseScope(args, io, scopePrs);
+  const window = readDateWindow(args, scopePrs);
   const out = getStringFlag(args, "out");
   const ext = extname(out ?? "").toLowerCase();
   if (out === undefined || (ext !== ".md" && ext !== ".json"))
@@ -30,11 +30,14 @@ export async function runReleaseNotes(args: ParsedArgs, io: CliIo): Promise<CliE
   try {
     const notesPath = await releaseOutputPath(out, io, scope);
     const ledgers = [];
-    for (const { root, repository } of scope.repositories) {
+    for (const { root, repository, pullRequests } of scope.repositories) {
       const ledger = await readIndexedLedger(join(root, CONTRIBUTIONS_JSONL_PATH));
-      ledgers.push({ repository, ledger });
+      ledgers.push({ repository, ledger, pullRequests });
     }
-    const document = buildReleaseNotesDocument(ledgers, { from, until });
+    const document =
+      window === undefined || scopePrs
+        ? buildScopedReleaseNotesDocument(ledgers, window)
+        : buildReleaseNotesDocument(ledgers, window);
     await writeTextFileExclusive(
       notesPath,
       ext === ".md" ? renderReleaseNotesMarkdown(document) : renderPrettyJson(document),
@@ -49,6 +52,7 @@ export async function runReleaseNotes(args: ParsedArgs, io: CliIo): Promise<CliE
         notesPath,
         repositories: document.repositories,
         window: document.window,
+        ...("selection" in document ? { selection: document.selection } : {}),
         included,
         excludedWithoutMergedAt: document.undated.length,
         message: `Saved release acknowledgments: ${notesPath}`,
@@ -65,6 +69,16 @@ export async function runReleaseNotes(args: ParsedArgs, io: CliIo): Promise<CliE
       ? CLI_EXIT_CODES.invalidLedger
       : CLI_EXIT_CODES.writeFailure;
   }
+}
+
+function readDateWindow(args: ParsedArgs, scopePrs: boolean) {
+  const fromInput = getStringFlag(args, "from");
+  const untilInput = getStringFlag(args, "until");
+  if (scopePrs && fromInput === undefined && untilInput === undefined) return undefined;
+  const from = calendarDate(fromInput, "from");
+  const until = calendarDate(untilInput, "until");
+  if (from >= until) throw new CliUsageError("--until must be later than --from.");
+  return { from, until };
 }
 
 function calendarDate(value: string | undefined, flag: "from" | "until"): string {

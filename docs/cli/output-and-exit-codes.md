@@ -73,9 +73,19 @@ draft entry. Only unrecorded accounts with a valid local comparison have a `sele
 Partial collection is informational. When the report contains failures its overall exit is `7`
 for unavailable or unstable local files, `3` for missing or invalid ledgers, `6` for invalid or
 over-limit inboxes, or `4` for unavailable PR collection, in that order. `--out` still saves those
-reports. `--select` returns `stagedDraftPaths`, or exit `6` with `code: selection_changed` when a
-token or local state fails the recheck. `release-notes --json` reports the output path and counts,
-while the `.json` document uses `clarissimi.release-notes/v1` with `groups` and `undated` records.
+reports. Both `--select` and `--from-plan` return `stagedDraftPaths`, or exit `6` with
+`code: selection_changed` when a live selection or local state fails the recheck. Invalid saved
+plans or unavailable choices in the saved plan have exit `1`.
+Successful release staging with `--progress` adds `progressFile` and `reusedDraftPaths` to the
+receipt. `stagedDraftPaths` includes all verified drafts in the invocation. A missing or
+changed completed draft, progress mismatch, or unknown provider result without explicit retry
+has exit `1`. Progress write and lock failures have exit `7`.
+`release-notes --json` reports the output path and counts. Date-based `.json` documents retain
+`clarissimi.release-notes/v1` with `groups` and `undated` records. `--scope-prs` also reports
+`selection` and writes a `clarissimi.release-notes/v2` document with the repository-to-PR selection.
+The v2 document has `window: null` without date flags and includes selected records with
+`mergedAt: null` when they lack dates. When a window is supplied, selected records without dates
+appear under `undated` and are omitted from the acknowledgment groups.
 `clarissimi workspace-status --json` reports `schemaVersion: clarissimi.workspace-status/v1`
 and `repositories`. Each entry includes its absolute `root`, `ok`, `exitCode`, `ledger`, `config`,
 `outputs`, `inbox`, and `nextActions`. A mixed report still includes every selected entry.

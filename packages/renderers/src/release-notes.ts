@@ -13,16 +13,61 @@ interface ReleaseNoteIdentity {
   readonly login: string;
 }
 
-interface ReleaseNote extends ReleaseNoteIdentity {
-  readonly mergedAt: string;
+interface ReleaseNote<MergeDate extends string | null> extends ReleaseNoteIdentity {
+  readonly mergedAt: MergeDate;
   readonly publicRecognitionText: string;
   readonly evidenceLinks: readonly string[];
 }
 
+interface ReleaseLedger {
+  readonly repository: string;
+  readonly ledger: IndexedContributionLedger;
+}
+
+interface ReleaseWindow {
+  readonly from: string;
+  readonly until: string;
+}
+
 export function buildReleaseNotesDocument(
-  ledgers: readonly { repository: string; ledger: IndexedContributionLedger }[],
-  window: { readonly from: string; readonly until: string },
+  ledgers: readonly ReleaseLedger[],
+  window: ReleaseWindow,
 ) {
+  return {
+    schemaVersion: "clarissimi.release-notes/v1",
+    repositories: ledgers.map(({ repository }) => repository).sort(compareDeterministically),
+    window,
+    ...collectReleaseNotes(ledgers, selectMergeDates(window)),
+  } as const;
+}
+
+export function buildScopedReleaseNotesDocument(
+  ledgers: readonly (ReleaseLedger & { readonly pullRequests: readonly number[] })[],
+  window?: ReleaseWindow,
+) {
+  const selection = ledgers
+    .map(({ repository, pullRequests }) => ({
+      repository,
+      pullRequests: [...pullRequests].sort((left, right) => left - right),
+    }))
+    .sort((left, right) => compareDeterministically(left.repository, right.repository));
+  const selected = new Map(
+    selection.map(({ repository, pullRequests }) => [repository, new Set(pullRequests)]),
+  );
+  return {
+    schemaVersion: "clarissimi.release-notes/v2",
+    repositories: selection.map(({ repository }) => repository),
+    selection,
+    window: window ?? null,
+    ...collectReleaseNotes(
+      ledgers,
+      window === undefined ? (mergedAt) => mergedAt ?? null : selectMergeDates(window),
+      selected,
+    ),
+  } as const;
+}
+
+function selectMergeDates(window: ReleaseWindow) {
   const start = Date.parse(window.from);
   const end = Date.parse(window.until);
   if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end)
@@ -33,19 +78,31 @@ export function buildReleaseNotesDocument(
         message: "The start must precede the end date.",
       },
     ]);
-  const entries = new Map<ContributionType, ReleaseNote[]>();
+  return (mergedAt: string | undefined) => {
+    if (mergedAt === undefined) return undefined;
+    const timestamp = Date.parse(mergedAt);
+    return timestamp < start || timestamp >= end ? undefined : mergedAt;
+  };
+}
+
+function collectReleaseNotes<MergeDate extends string | null>(
+  ledgers: readonly ReleaseLedger[],
+  pickMergeDate: (mergedAt: string | undefined) => MergeDate | undefined,
+  selected?: ReadonlyMap<string, ReadonlySet<number>>,
+) {
+  const entries = new Map<ContributionType, ReleaseNote<MergeDate>[]>();
   const undated: ReleaseNoteIdentity[] = [];
   for (const { repository, ledger } of ledgers) {
     for (const record of ledger.append([])) {
       if (record.source.repository.toLowerCase() !== repository.toLowerCase()) continue;
-      const { pullRequestNumber, mergedAt } = record.source;
+      const { pullRequestNumber } = record.source;
+      if (selected !== undefined && !selected.get(repository)?.has(pullRequestNumber)) continue;
       const identity = { repository, pullRequestNumber, login: record.contributor.login };
+      const mergedAt = pickMergeDate(record.source.mergedAt);
       if (mergedAt === undefined) {
-        undated.push(identity);
+        if (record.source.mergedAt === undefined) undated.push(identity);
         continue;
       }
-      const timestamp = Date.parse(mergedAt);
-      if (timestamp < start || timestamp >= end) continue;
       const evidenceLinks = new Set<string>();
       for (const { url } of record.evidenceRefs) {
         if (url !== undefined)
@@ -62,9 +119,6 @@ export function buildReleaseNotesDocument(
     }
   }
   return {
-    schemaVersion: "clarissimi.release-notes/v1",
-    repositories: ledgers.map(({ repository }) => repository).sort(compareDeterministically),
-    window,
     groups: Array.from(entries, ([contributionType, notes]) => ({
       contributionType,
       entries: notes.sort(compareIdentity),
@@ -76,15 +130,29 @@ export function buildReleaseNotesDocument(
 }
 
 export function renderReleaseNotesMarkdown(
-  document: ReturnType<typeof buildReleaseNotesDocument>,
+  document:
+    | ReturnType<typeof buildReleaseNotesDocument>
+    | ReturnType<typeof buildScopedReleaseNotesDocument>,
 ): string {
-  const lines = [
-    "# Release acknowledgments",
-    "",
-    `Merge dates (UTC): ${literalMarkdown(document.window.from)} through ${literalMarkdown(document.window.until)} (exclusive).`,
-    "",
-  ];
-  if (document.groups.length === 0) lines.push("No approved recognition in this period.", "");
+  const lines = ["# Release acknowledgments", ""];
+  if ("selection" in document) {
+    const prs = document.selection.flatMap(({ repository, pullRequests }) =>
+      pullRequests.map((number) => literalMarkdown(`${repository}#${number}`)),
+    );
+    lines.push(`Selected pull requests: ${prs.join(", ")}.`, "");
+  }
+  if (document.window !== null)
+    lines.push(
+      `Merge dates (UTC): ${literalMarkdown(document.window.from)} through ${literalMarkdown(document.window.until)} (exclusive).`,
+      "",
+    );
+  if (document.groups.length === 0)
+    lines.push(
+      "selection" in document
+        ? "No approved recognition for the selected pull requests."
+        : "No approved recognition in this period.",
+      "",
+    );
   for (const { contributionType, entries } of document.groups) {
     lines.push(`## ${escapeMarkdown(contributionType)}`, "");
     for (const entry of entries) {

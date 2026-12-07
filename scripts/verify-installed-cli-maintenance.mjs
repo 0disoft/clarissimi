@@ -399,7 +399,8 @@ async function verifyInstalledScopeConfirmation({
     confirmed.confirmationPath,
     "--out-dir",
     join(cwd, "aggregate-release-report"),
-    "--section",
+    "--handoff",
+    "--require-confirmed-coverage",
   ]);
   assert.equal(aggregate.status, "complete");
   assert.equal(aggregate.included, 2);
@@ -411,6 +412,40 @@ async function verifyInstalledScopeConfirmation({
   assert.match(section, /^## Release acknowledgments\n/);
   assert.equal(section.match(/\[Evidence 1\]/g)?.length, 2);
   assert.doesNotMatch(section, /Coverage|Selected pull requests/);
+  const handoffFlags = [
+    "--handoff",
+    aggregate.handoffPath,
+    "--handoff-sha256",
+    createHash("sha256")
+      .update(await readFile(aggregate.handoffPath))
+      .digest("hex"),
+  ];
+  const checked = await invoke("release-handoff-verify", handoffFlags);
+  assert.equal(checked.verification.currentCoverage, "complete");
+  const draft = join(cwd, "release-draft.md");
+  const draftBody = "# Changes\n\nExisting launch notes.\n";
+  await writeFile(draft, draftBody, "utf8");
+  const composed = await invoke("release-draft-compose", [
+    ...handoffFlags,
+    "--draft",
+    draft,
+    "--out",
+    join(cwd, "composed-release.md"),
+  ]);
+  assert.equal(composed.operation, "inserted");
+  assert.equal(await readFile(draft, "utf8"), draftBody);
+  const merged = await readFile(composed.outputPath, "utf8");
+  assert.ok(merged.startsWith(draftBody));
+  assert.ok(merged.includes(section));
+  const repeated = await invoke("release-draft-compose", [
+    ...handoffFlags,
+    "--draft",
+    composed.outputPath,
+    "--out",
+    join(cwd, "repeated-release.md"),
+  ]);
+  assert.equal(repeated.operation, "unchanged");
+  assert.equal(await readFile(repeated.outputPath, "utf8"), merged);
   const diff = await invoke(
     "release-report-diff",
     ["--baseline", aggregate.reportPath, "--current", aggregate.reportPath],

@@ -36,8 +36,13 @@ export async function readBoundedReleaseJson(
 
 export class ReleaseInputUnavailableError extends CliUsageError {}
 
-export async function readBoundedReleaseBytes(path: string, label: string, maxBytes: number) {
-  const message = boundedInputMessage(label, maxBytes);
+export async function readBoundedReleaseBytes(
+  path: string,
+  label: string,
+  maxBytes: number,
+  type: "JSON" | "Markdown" = "JSON",
+) {
+  const message = boundedInputMessage(label, maxBytes, type);
   try {
     if (!(await assertRegularFile(path, maxBytes))) throw new ReleaseInputUnavailableError(message);
     const file = await open(
@@ -77,10 +82,10 @@ export function parseBoundedReleaseJson(
   }
 }
 
-function boundedInputMessage(label: string, maxBytes: number) {
+function boundedInputMessage(label: string, maxBytes: number, type = "JSON") {
   const limit =
     maxBytes >= 1024 * 1024 ? `${maxBytes / (1024 * 1024)} MiB` : `${maxBytes / 1024} KiB`;
-  return `${label} must be a readable regular JSON file of at most ${limit}.`;
+  return `${label} must be a readable regular ${type} file of at most ${limit}.`;
 }
 
 export async function readReleaseScope(args: ParsedArgs, io: CliIo, requirePullRequests: boolean) {

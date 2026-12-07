@@ -1437,7 +1437,7 @@ function parseReleaseReportSnapshot(value) {
   const seen = /* @__PURE__ */ new Set();
   let prCount = 0;
   for (const entry of value.repositories) {
-    if (!isRecord3(entry) || !isGitHubRepository(entry.repository) || entry.repository !== entry.repository.toLowerCase() || seen.has(entry.repository) || !isSha256(entry.scopeSha256) || !Array.isArray(entry.pullRequests) || entry.pullRequests.length === 0 || entry.pullRequests.length + prCount > MAX_RELEASE_REPORT_PRS || !entry.pullRequests.every(isPullRequestNumber) || new Set(entry.pullRequests).size !== entry.pullRequests.length || !Array.isArray(entry.records))
+    if (!isRecord3(entry) || !isGitHubRepository(entry.repository) || entry.repository !== entry.repository.toLowerCase() || seen.has(entry.repository) || !isReleaseSha256(entry.scopeSha256) || !Array.isArray(entry.pullRequests) || entry.pullRequests.length === 0 || entry.pullRequests.length + prCount > MAX_RELEASE_REPORT_PRS || !entry.pullRequests.every(isPullRequestNumber) || new Set(entry.pullRequests).size !== entry.pullRequests.length || !Array.isArray(entry.records))
       return void 0;
     const ledgerStatus = ledgerStatuses.find((status) => status === entry.ledgerStatus);
     if (ledgerStatus === void 0 || ledgerStatus !== "valid" && entry.records.length !== 0)
@@ -1446,7 +1446,7 @@ function parseReleaseReportSnapshot(value) {
     const records = [];
     const identities = /* @__PURE__ */ new Set();
     for (const record of entry.records) {
-      if (!isRecord3(record) || !isPullRequestNumber(record.pullRequestNumber) || !pullRequests.has(record.pullRequestNumber) || !isSha256(record.identitySha256) || identities.has(record.identitySha256) || !isSha256(record.recognitionSha256) || !isSha256(record.evidenceSha256))
+      if (!isRecord3(record) || !isPullRequestNumber(record.pullRequestNumber) || !pullRequests.has(record.pullRequestNumber) || !isReleaseSha256(record.identitySha256) || identities.has(record.identitySha256) || !isReleaseSha256(record.recognitionSha256) || !isReleaseSha256(record.evidenceSha256))
         return void 0;
       identities.add(record.identitySha256);
       records.push({
@@ -1468,7 +1468,7 @@ function parseReleaseReportSnapshot(value) {
   }
   return { schemaVersion: RELEASE_REPORT_SCHEMA, repositories };
 }
-function isSha256(value) {
+function isReleaseSha256(value) {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 function isRecord3(value) {

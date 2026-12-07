@@ -192,6 +192,25 @@ policy. The coverage check applies to the ranges represented in the current repo
 The default `release-report-diff/v1` output and existing Action summary and exit behavior retain
 their contracts. Verification detail is additive and only emitted for applicable options.
 
+## Verified release draft handoff
+
+`release-notes-aggregate --handoff` generates both the insertable section and a versioned
+`handoff.json` as part of the output transaction. The handoff stores raw SHA-256 digests
+for the report and section, the scope digest of each selected repository, and the policies
+and results of offline verification. An optional baseline may be pinned and comparability
+or current tag coverage may be required. A failed policy stops the transaction.
+
+`release-handoff-verify` checks the two adjacent artifacts and the scope and coverage data
+in the report. The caller supplies a trusted manifest or its expected digest. Recorded
+baseline decisions attest to the generating run. The verifier needs only the handoff
+directory to check the current artifacts.
+
+`release-draft-compose` runs the same verifier and writes a separate Markdown file.
+It inserts or replaces one standalone Clarissimi marker pair, preserves the draft text
+outside that region, and produces identical bytes when applied to its own output.
+Partial coverage stays visible in the result. The command runs offline and leaves
+publication to the maintainer's existing release workflow.
+
 ## Ownership and compatibility
 
 The CLI owns local scope, planning, and staging orchestration. GitHub owns bounded candidate

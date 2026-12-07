@@ -170,6 +170,29 @@ empty selection remains reportable. An invalid manifest or altered part fails be
 the full report's approved wording and evidence links. It leaves out the scope and local ledger
 diagnostics, labels partial coverage, and is empty when there are no approved entries.
 
+`release-notes-aggregate --handoff` also writes `handoff.json` and implies `--section`.
+The manifest records both raw artifact digests, all selected repository scope digests, and
+the applied policies and results. Use `--baseline` to compare with a saved aggregate report
+or Action snapshot. `--require-comparable` or `--baseline-sha256` requires a baseline.
+A supplied pin is enforced. `--require-confirmed-coverage` checks the current report
+independently. Policy rejection occurs before output creation.
+
+`release-handoff-verify --handoff <handoff.json> [--handoff-sha256 <digest>]` checks a trusted
+`clarissimi.release-handoff/v1` manifest against its adjacent `report.json` and
+`acknowledgments.md`. It validates the report's scope hashes and coverage. The historical
+baseline decision is recorded by the generating run. The optional pin checks the exact
+manifest file bytes obtained through a trusted channel.
+
+`release-draft-compose --handoff <handoff.json> [--handoff-sha256 <digest>] --draft <draft.md>
+--out <new.md>` verifies the handoff and writes a new UTF-8 Markdown file. It appends a
+managed section or replaces only the text between one standalone
+`<!-- clarissimi:acknowledgments:start -->` and `<!-- clarissimi:acknowledgments:end -->` pair.
+The draft's other bytes, including its BOM and existing line endings, are preserved. Markers
+in fenced examples are ignored. Wrap a legacy acknowledgments heading in the markers to
+take it over. An empty section clears the marked region or leaves a markerless draft as is.
+The manifest is limited to 64 KiB. Report, section, draft input, and composed output are
+each limited to 32 MiB. Verification and composition run without network access.
+
 `release-report-diff --baseline <report.json> --current <report.json> [--json]` reads two
 trusted `clarissimi.release-recognition-report/v1` files. Each input must be a regular UTF-8
 JSON file of at most 32 MiB. The CLI checks both scope digests against their repository and

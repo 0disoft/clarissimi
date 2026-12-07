@@ -1,15 +1,7 @@
-import {
-  assessCurrentReleaseCoverage,
-  compareSavedReleaseReports,
-  evaluateReleaseReportPolicy,
-  hasValidReleaseReportScope,
-  type ReleaseReportBaselineIssue,
-} from "@clarissimi/renderers";
+import { assessCurrentReleaseCoverage, compareSavedReleaseReports } from "@clarissimi/renderers";
 import {
   isGitHubRepository,
   MAX_RELEASE_REPORT_BYTES,
-  parseReleaseReportForComparison,
-  type ReleaseReportForComparison,
   type ReleaseReportLedgerStatus,
 } from "@clarissimi/schemas";
 
@@ -17,21 +9,17 @@ import { CliUsageError, getBooleanFlag, getStringFlag, type ParsedArgs } from ".
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import { resolveFromCwd, type CliIo } from "./io.js";
 import { writeOutput } from "./output.js";
-import { contentSha256 } from "./progress-files.js";
 import {
-  parseBoundedReleaseJson,
-  readBoundedReleaseBytes,
-  ReleaseInputUnavailableError,
-} from "./release-scope.js";
+  baselineIssueMessage,
+  evaluateComparability,
+  parseReport,
+  readBaselineReport,
+  readExpectedSha256,
+  RELEASE_LEDGER_UNAVAILABLE_EXIT,
+} from "./release-report-verification.js";
+import { readBoundedReleaseBytes } from "./release-scope.js";
 
 const COMMAND = "release-report-diff";
-const RELEASE_LEDGER_UNAVAILABLE_EXIT = 4; // Matches the Action release-report exit.
-
-type BaselineDigestStatus = "matched" | "mismatch" | "unavailable";
-type SavedBaseline = (
-  | { readonly report: ReleaseReportForComparison }
-  | { readonly issue: ReleaseReportBaselineIssue }
-) & { readonly digest?: BaselineDigestStatus };
 
 export async function runReleaseReportDiff(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
   const baselinePath = getStringFlag(args, "baseline");
@@ -43,9 +31,7 @@ export async function runReleaseReportDiff(args: ParsedArgs, io: CliIo): Promise
   if (requestedRepository !== undefined && !isGitHubRepository(requestedRepository))
     throw new CliUsageError("Use --repo <owner/name> to select one GitHub repository.");
   const selectedRepository = requestedRepository?.toLowerCase();
-  const expectedDigest = getStringFlag(args, "baseline-sha256")?.trim().toLowerCase();
-  if (expectedDigest !== undefined && !/^[a-f0-9]{64}$/.test(expectedDigest))
-    throw new CliUsageError("Use --baseline-sha256 with a 64-character hexadecimal digest.");
+  const expectedDigest = readExpectedSha256(args, "baseline-sha256");
 
   const requireComparable = getBooleanFlag(args, "require-comparable");
   const requireCoverage = getBooleanFlag(args, "require-confirmed-coverage");
@@ -113,78 +99,6 @@ export async function runReleaseReportDiff(args: ParsedArgs, io: CliIo): Promise
   );
   return exitCode;
 }
-
-async function readBaselineReport(
-  path: string,
-  repository: string | undefined,
-  expectedDigest: string | undefined,
-  requireComparable: boolean,
-): Promise<SavedBaseline> {
-  const label = "Baseline report";
-  const checkBaseline = requireComparable || expectedDigest !== undefined;
-  let bytes: Buffer;
-  try {
-    bytes = await readBoundedReleaseBytes(path, label, MAX_RELEASE_REPORT_BYTES);
-  } catch (error) {
-    if (checkBaseline && error instanceof ReleaseInputUnavailableError)
-      return {
-        issue: "baseline_unavailable",
-        ...(expectedDigest === undefined ? {} : { digest: "unavailable" }),
-      };
-    throw error;
-  }
-  if (expectedDigest !== undefined && contentSha256(bytes) !== expectedDigest)
-    return { issue: "baseline_digest_mismatch", digest: "mismatch" };
-  const digest = expectedDigest === undefined ? {} : ({ digest: "matched" } as const);
-  try {
-    return { report: parseReport(bytes, path, label, repository), ...digest };
-  } catch (error) {
-    if (checkBaseline && error instanceof CliUsageError)
-      return { issue: "baseline_invalid", ...digest };
-    throw error;
-  }
-}
-
-function parseReport(bytes: Uint8Array, path: string, label: string, selectedRepository?: string) {
-  const value = parseBoundedReleaseJson(bytes, path, label, MAX_RELEASE_REPORT_BYTES);
-  const report = parseReleaseReportForComparison(value);
-  if (report === undefined)
-    throw new CliUsageError(
-      `${label} must use a valid clarissimi.release-recognition-report/v1 document.`,
-    );
-  const invalidScope = report.repositories.find(
-    (repository) =>
-      (selectedRepository === undefined || repository.repository === selectedRepository) &&
-      !hasValidReleaseReportScope(repository),
-  );
-  if (invalidScope !== undefined)
-    throw new CliUsageError(
-      `${label} has a mismatched scope SHA-256 for ${invalidScope.repository}.`,
-    );
-  return report;
-}
-
-function evaluateComparability(diff: ReturnType<typeof compareSavedReleaseReports>) {
-  const selections = diff.repositories.filter(
-    ({ comparison }) => comparison.status !== "no_selection",
-  );
-  if (selections.length === 0) return evaluateReleaseReportPolicy(null, undefined, true);
-  const results = selections.map(({ currentLedgerStatus, comparison }) =>
-    evaluateReleaseReportPolicy(currentLedgerStatus, comparison.status, true),
-  );
-  return results.includes("ledger_unavailable")
-    ? "ledger_unavailable"
-    : results.includes("not_comparable")
-      ? "not_comparable"
-      : "pass";
-}
-
-const baselineIssueMessage: Record<ReleaseReportBaselineIssue, string> = {
-  baseline_unavailable: "Baseline report is unavailable.",
-  baseline_invalid: "Baseline report is invalid.",
-  baseline_digest_mismatch: "Baseline SHA-256 does not match the saved bytes.",
-  repository_not_reported: "Baseline report did not select this repository.",
-};
 
 const comparabilityMessage = {
   pass: "Required comparability passed.",

@@ -60,7 +60,7 @@ export function parseReleaseScopeConfirmation(value: unknown) {
     !isRecord(value) ||
     value.schemaVersion !== RELEASE_SCOPE_CONFIRMATION_SCHEMA ||
     !isGitHubRepository(value.repository) ||
-    !isSha256(value.reviewSha256) ||
+    !isReleaseSha256(value.reviewSha256) ||
     !isRecord(value.comparison) ||
     !Array.isArray(value.unresolvedCommits) ||
     !Array.isArray(value.scopes) ||
@@ -103,7 +103,7 @@ export function parseReleaseScopeConfirmation(value: unknown) {
     if (
       !isRecord(entry) ||
       entry.file !== file ||
-      !isSha256(entry.scopeSha256) ||
+      !isReleaseSha256(entry.scopeSha256) ||
       !Array.isArray(entry.pullRequests) ||
       !isPullRequestSelection(entry.pullRequests) ||
       entry.pullRequests.some((number) => selected.has(number))
@@ -142,7 +142,7 @@ export function parseReleaseReportSnapshot(value: unknown): ReleaseReportSnapsho
       !isGitHubRepository(entry.repository) ||
       entry.repository !== entry.repository.toLowerCase() ||
       seen.has(entry.repository) ||
-      !isSha256(entry.scopeSha256) ||
+      !isReleaseSha256(entry.scopeSha256) ||
       !Array.isArray(entry.pullRequests) ||
       entry.pullRequests.length === 0 ||
       entry.pullRequests.length + prCount > MAX_RELEASE_REPORT_PRS ||
@@ -162,10 +162,10 @@ export function parseReleaseReportSnapshot(value: unknown): ReleaseReportSnapsho
         !isRecord(record) ||
         !isPullRequestNumber(record.pullRequestNumber) ||
         !pullRequests.has(record.pullRequestNumber) ||
-        !isSha256(record.identitySha256) ||
+        !isReleaseSha256(record.identitySha256) ||
         identities.has(record.identitySha256) ||
-        !isSha256(record.recognitionSha256) ||
-        !isSha256(record.evidenceSha256)
+        !isReleaseSha256(record.recognitionSha256) ||
+        !isReleaseSha256(record.evidenceSha256)
       )
         return undefined;
       identities.add(record.identitySha256);
@@ -207,7 +207,7 @@ export function parseReleaseReportForComparison(
       !isRecord(entry) ||
       !isGitHubRepository(entry.repository) ||
       entry.repository !== entry.repository.toLowerCase() ||
-      !isSha256(entry.reviewSha256) ||
+      !isReleaseSha256(entry.reviewSha256) ||
       !isCount(entry.unresolvedCommits) ||
       entry.unresolvedCommits > MAX_RELEASE_REVIEW_COMMITS ||
       !isCount(entry.uninspectedCommits) ||
@@ -235,7 +235,7 @@ function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function isSha256(value: unknown): value is string {
+export function isReleaseSha256(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 

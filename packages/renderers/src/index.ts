@@ -37,8 +37,13 @@ export {
   renderReleaseAcknowledgmentsSection,
   renderReleaseNotesMarkdown,
 } from "./release-notes.js";
+export { composeReleaseDraft } from "./release-draft.js";
 export * from "./release-report.js";
-export { assessCurrentReleaseCoverage, compareSavedReleaseReports } from "./release-report-diff.js";
+export {
+  assessCurrentReleaseCoverage,
+  assessReportedReleaseCoverage,
+  compareSavedReleaseReports,
+} from "./release-report-diff.js";
 export { AllContributorsDecisionsError } from "./all-contributors-review.js";
 export {
   AllContributorsConfigError,

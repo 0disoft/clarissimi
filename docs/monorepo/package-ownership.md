@@ -113,6 +113,8 @@ Renderers own streaming ledger row validation, identity indexing, and PR project
 and Action supply file streams using their respective path and size policies. Schemas owns the
 confirmed-plan checkpoint format. The CLI owns checkpoint storage, locking, and live-to-local
 candidate projection.
+Schemas defines the release handoff manifest. The CLI owns artifact hashing, policy enforcement,
+and local file writes. Renderers owns composition of the managed Markdown section.
 The Action checks optional baseline file digests on the bytes it parses. Renderers share the
 public acknowledgment wording and evidence rendering for full and insertable Markdown.
 The CLI checks offline report files and presents optional policy findings. The CLI and Action

@@ -92,6 +92,9 @@ of the baseline file from a trusted source before comparison.
 
 An aggregate report can include a Markdown section for a draft release or changelog. It uses
 the same approved public wording and evidence links as the acknowledgment report.
+An optional handoff binds the report and section to their exact bytes and records the
+verification policies applied to the selected repositories. Maintainers may verify the
+handoff and update a marked section of a release draft locally.
 
 Maintainers may compare two saved release reports locally. The comparison distinguishes selected
 repository and PR changes, changes to approved recognition, and gaps in ledger or commit coverage.

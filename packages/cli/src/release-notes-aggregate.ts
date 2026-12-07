@@ -28,7 +28,12 @@ import { readConfirmedSelection } from "./confirmed-release-scope.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import type { CliIo } from "./io.js";
 import { readScopedLedger } from "./ledger.js";
-import { writeFailure, writeOutput } from "./output.js";
+import { writeOutput } from "./output.js";
+import {
+  createReleaseHandoff,
+  readHandoffOptions,
+  writeReleaseHandoffFailure,
+} from "./release-handoff.js";
 import {
   resolveNewReleaseOutputDirectory,
   writeNewReleaseDirectory,
@@ -48,6 +53,7 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
     throw new CliUsageError(
       "Supply 1 to 25 --confirmed <confirmed.json> paths and --out-dir <new-directory>.",
     );
+  const handoffOptions = readHandoffOptions(args);
 
   try {
     const { confirmations, repositories } = await readConfirmedSelection(io, inputs);
@@ -95,19 +101,27 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
           );
     const reportPath = join(directory, "report.json");
     const notesPath = join(directory, "notes.md");
-    const sectionPath = getBooleanFlag(args, "section")
-      ? join(directory, "acknowledgments.md")
-      : undefined;
+    const includeSection = getBooleanFlag(args, "section") || handoffOptions !== undefined;
+    const section = includeSection ? renderReleaseAcknowledgmentsSection(notes, status) : undefined;
+    const sectionPath = includeSection ? join(directory, "acknowledgments.md") : undefined;
+    const handoff =
+      handoffOptions !== undefined && section !== undefined
+        ? await createReleaseHandoff(io, handoffOptions, report, section)
+        : undefined;
+    const handoffPath = handoff === undefined ? undefined : join(directory, "handoff.json");
     await writeNewReleaseDirectory(
       directory,
       [
         { path: notesPath, value: markdown },
-        ...(sectionPath === undefined
+        ...(sectionPath === undefined || section === undefined
           ? []
-          : [{ path: sectionPath, value: renderReleaseAcknowledgmentsSection(notes, status) }]),
+          : [{ path: sectionPath, value: section }]),
         { path: reportPath, value: report },
+        ...(handoffPath === undefined
+          ? []
+          : [{ path: handoffPath, value: renderPrettyJson(handoff) }]),
       ],
-      reportPath,
+      handoffPath ?? reportPath,
     );
     const included = snapshots.reduce((count, { records }) => count + records.length, 0);
     writeOutput(
@@ -120,6 +134,7 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
         reportPath,
         notesPath,
         ...(sectionPath === undefined ? {} : { sectionPath }),
+        ...(handoffPath === undefined ? {} : { handoffPath }),
         included,
         unverifiedRepositories: unavailable.map(({ repository }) => repository),
         partialConfirmations: partialConfirmations.length,
@@ -128,13 +143,12 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
       [
         `Coverage: ${status}. Approved records: ${included}. Unverified repositories: ${unavailable.length}.`,
         ...(sectionPath === undefined ? [] : [`Saved insertable acknowledgments: ${sectionPath}`]),
+        ...(handoffPath === undefined ? [] : [`Saved release handoff: ${handoffPath}`]),
       ],
     );
     return CLI_EXIT_CODES.success;
   } catch (error) {
-    if (error instanceof CliUsageError) throw error;
-    writeFailure(io, args, COMMAND, error);
-    return CLI_EXIT_CODES.writeFailure;
+    return writeReleaseHandoffFailure(io, args, COMMAND, error);
   }
 }
 

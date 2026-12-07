@@ -100,31 +100,54 @@ export function assessCurrentReleaseCoverage(
   diff: ReturnType<typeof compareSavedReleaseReports>,
   selectedRepository?: string,
 ) {
-  const repositories = diff.repositories
-    .filter(
+  return assessCoverageRanges(
+    diff.repositories.filter(
       ({ repository, currentLedgerStatus, currentConfirmations }) =>
         repository === selectedRepository ||
         currentLedgerStatus !== null ||
         (currentConfirmations?.length ?? 0) > 0,
-    )
-    .map(({ repository, currentConfirmations }) => {
-      const ranges = new Map<
-        string,
-        {
-          baseSha: string;
-          headSha: string;
-          status: "complete" | "partial";
-        }
-      >();
-      for (const { baseSha, headSha, status } of currentConfirmations ?? []) {
-        const key = `${baseSha}:${headSha}`;
-        if (!ranges.has(key) || status === "partial") ranges.set(key, { baseSha, headSha, status });
+    ),
+  );
+}
+
+export function assessReportedReleaseCoverage(report: ReleaseReportForComparison) {
+  const confirmations = groupByRepository(report.confirmations);
+  const names = new Set([
+    ...report.repositories.map(({ repository }) => repository),
+    ...(confirmations?.keys() ?? []),
+  ]);
+  return assessCoverageRanges(
+    [...names].sort(compareDeterministically).map((repository) => ({
+      repository,
+      currentConfirmations: confirmations?.get(repository) ?? null,
+    })),
+  );
+}
+
+function assessCoverageRanges(
+  rows: readonly {
+    readonly repository: string;
+    readonly currentConfirmations: ReleaseReportForComparison["confirmations"];
+  }[],
+) {
+  const repositories = rows.map(({ repository, currentConfirmations }) => {
+    const ranges = new Map<
+      string,
+      {
+        baseSha: string;
+        headSha: string;
+        status: "complete" | "partial";
       }
-      const ordered = [...ranges.entries()]
-        .sort(([left], [right]) => compareDeterministically(left, right))
-        .map(([, range]) => range);
-      return { repository, status: coverageStatus(ordered), ranges: ordered };
-    });
+    >();
+    for (const { baseSha, headSha, status } of currentConfirmations ?? []) {
+      const key = `${baseSha}:${headSha}`;
+      if (!ranges.has(key) || status === "partial") ranges.set(key, { baseSha, headSha, status });
+    }
+    const ordered = [...ranges.entries()]
+      .sort(([left], [right]) => compareDeterministically(left, right))
+      .map(([, range]) => range);
+    return { repository, status: coverageStatus(ordered), ranges: ordered };
+  });
   return { status: coverageStatus(repositories), repositories };
 }
 

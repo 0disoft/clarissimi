@@ -555,7 +555,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     name: "release-notes-aggregate",
     description: "Combine confirmed PR scopes into Markdown and a JSON release report.",
     usage:
-      "clarissimi release-notes-aggregate --confirmed <confirmed.json> [--confirmed <confirmed.json> ...] --out-dir <new-directory> [--section] [--json]",
+      "clarissimi release-notes-aggregate --confirmed <confirmed.json> [--confirmed <confirmed.json> ...] --out-dir <new-directory> [--section | --handoff [--baseline <report.json> [--baseline-sha256 <digest>] [--require-comparable]] [--require-confirmed-coverage]] [--json]",
     flags: [
       {
         name: "confirmed",
@@ -570,6 +570,28 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
         valueLabel: "path",
       },
       { name: "section", description: "Also write an insertable acknowledgments.md section." },
+      {
+        name: "handoff",
+        description: "Write the acknowledgments section and a verification manifest.",
+      },
+      {
+        name: "baseline",
+        description: "Compare the handoff against a saved report or snapshot.",
+        valueLabel: "path",
+      },
+      {
+        name: "baseline-sha256",
+        description: "Require the exact baseline file SHA-256 for the handoff.",
+        valueLabel: "digest",
+      },
+      {
+        name: "require-comparable",
+        description: "Require comparable approval records and PR selections.",
+      },
+      {
+        name: "require-confirmed-coverage",
+        description: "Require complete tag confirmations in the current report.",
+      },
       JSON_FLAG,
       HELP_FLAG,
     ],
@@ -608,6 +630,52 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
         name: "require-confirmed-coverage",
         description: "Require complete tag confirmations in the current report.",
       },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "release-handoff-verify",
+    description: "Verify a release handoff and its report and acknowledgments offline.",
+    usage:
+      "clarissimi release-handoff-verify --handoff <handoff.json> [--handoff-sha256 <digest>] [--json]",
+    flags: [
+      {
+        name: "handoff",
+        description: "Read the manifest beside report.json and acknowledgments.md.",
+        valueLabel: "path",
+      },
+      {
+        name: "handoff-sha256",
+        description: "Require the exact handoff file SHA-256.",
+        valueLabel: "digest",
+      },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "release-draft-compose",
+    description: "Insert or replace verified acknowledgments in a new Markdown release draft.",
+    usage:
+      "clarissimi release-draft-compose --handoff <handoff.json> [--handoff-sha256 <digest>] --draft <draft.md> --out <new.md> [--json]",
+    flags: [
+      {
+        name: "handoff",
+        description: "Read the manifest beside report.json and acknowledgments.md.",
+        valueLabel: "path",
+      },
+      {
+        name: "handoff-sha256",
+        description: "Require the exact handoff file SHA-256.",
+        valueLabel: "digest",
+      },
+      {
+        name: "draft",
+        description: "Read the existing release draft Markdown.",
+        valueLabel: "path",
+      },
+      { name: "out", description: "Write a separate new Markdown file.", valueLabel: "path" },
       JSON_FLAG,
       HELP_FLAG,
     ],

@@ -1,5 +1,31 @@
 # Validation
 
+## 2026-12-07 v1.20.0 release handoff and repeatable draft composition
+
+The handoff bound the exact report, acknowledgments, repository scope digests, and baseline
+and coverage decisions. Verification rejected reports and sections from different runs, a
+changed manifest under its expected pin, and changed scope metadata. A baseline byte mismatch,
+noncomparable scope, unavailable current ledger, or incomplete required coverage failed
+before the output directory was created.
+
+Composition preserved the existing draft bytes outside the managed region, including the
+BOM, CRLF, a suffix with mixed line endings, and marker examples inside a fenced block.
+Reapplying the same handoff produced identical Markdown. A revised handoff replaced only
+the managed region. Empty partial coverage cleared an existing region and stayed visible
+in the result. Invalid markers and existing output paths preserved the original files.
+
+An Ubuntu WSL comparison against v1.19.0 matched six date- and PR-scoped CLI runs, four
+report diffs, four bundled Action runs, aggregate report files including the legacy section,
+and both single-scope and confirmed batch plans byte for byte. A v1.19.0 staging progress
+file resumed without a GitHub lookup.
+
+Ubuntu WSL `check` passed 1,218 tests with one skip for unavailable PowerShell. Windows
+typecheck and 29 targeted CLI and Action tests passed. Installed package verification on
+both systems exercised manifest pinning, composition, and byte-identical reapplication.
+Lint, format, docs, Action bundle freshness, WSL smoke, migration, and release readiness
+passed. The documented composition step passed actionlint. The full Windows suite, macOS,
+hosted workflow execution, live GitHub requests, and publication were outside this run.
+
 ## 2026-12-07 v1.19.0 streaming release inventory and confirmed batch resume
 
 The read-only release inventory retained the ledger identity index and record count. Streamed

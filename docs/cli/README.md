@@ -204,25 +204,37 @@ Use an aggregate made from confirmed scopes to enforce both policies.
 
 ### Add approved acknowledgments to a release draft
 
-Generate the insertable section and compare the report with your trusted baseline in the same run.
-Review any changed approvals and coverage gaps before handing off `acknowledgments.md`.
+Generate a release handoff from confirmed scopes. Use the optional baseline flags when you
+have a trusted report from an earlier run.
 
 ```sh
-clarissimi release-notes-aggregate --confirmed confirmed/confirmed.json --out-dir release-report --section
-clarissimi release-report-diff --baseline previous/report.json --current release-report/report.json
+clarissimi release-notes-aggregate --confirmed confirmed/confirmed.json --out-dir release-report \
+  --handoff --baseline previous/report.json --baseline-sha256 "$BASELINE_SHA256" \
+  --require-comparable --require-confirmed-coverage
+clarissimi release-handoff-verify --handoff release-report/handoff.json
 ```
 
-For a new GitHub draft with automatically generated release notes, set `RELEASE_TAG` to an
-existing tag.
+Keep `handoff.json`, `report.json`, and `acknowledgments.md` together. Obtain the manifest
+through a trusted run or transfer its SHA-256 through a trusted channel and use
+`--handoff-sha256` during verification and composition.
+
+Save the existing release draft body as Markdown and create a separate composed copy.
 
 ```sh
-gh release create "$RELEASE_TAG" --draft --verify-tag --generate-notes \
-  --notes "$(cat release-report/acknowledgments.md)"
+clarissimi release-draft-compose --handoff release-report/handoff.json \
+  --draft current-draft.md --out draft-with-acknowledgments.md
+```
+
+On later runs, pass the composed file as the input to replace its marked section. To take over
+an existing acknowledgments section, wrap it in these two standalone comment lines.
+
+```markdown
+<!-- clarissimi:acknowledgments:start -->
+<!-- clarissimi:acknowledgments:end -->
 ```
 
 To prepare a combined draft in CI, pass the existing Release Drafter step's `body` output
-through an environment variable. This example assumes the step identifier is `draft`.
-Review `draft-with-acknowledgments.md` before replacing the existing draft description.
+through an environment variable. Review the new Markdown file before updating the release.
 
 ```yaml
 - name: Prepare release draft text
@@ -230,11 +242,12 @@ Review `draft-with-acknowledgments.md` before replacing the existing draft descr
   env:
     DRAFT_BODY: ${{ steps.draft.outputs.body }}
   run: |
-    { printf '%s\n\n' "$DRAFT_BODY"; cat release-report/acknowledgments.md; } > draft-with-acknowledgments.md
+    printf '%s' "$DRAFT_BODY" > current-draft.md
+    clarissimi release-draft-compose --handoff release-report/handoff.json \
+      --draft current-draft.md --out draft-with-acknowledgments.md
 ```
 
-These examples use [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create)
-and [Release Drafter's draft workflow](https://github.com/release-drafter/release-drafter/blob/main/README.md).
+See [Release Drafter's draft workflow](https://github.com/release-drafter/release-drafter/blob/main/README.md).
 
 Create a scope JSON file with the local checkout and GitHub name for each repository. Relative
 paths start at the scope file. List merged PRs for planning or PR-scoped acknowledgments.

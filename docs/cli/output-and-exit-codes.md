@@ -118,6 +118,18 @@ exit `7`.
 When `release-notes-aggregate --section` is requested, the result also includes `sectionPath`.
 The regular Markdown and JSON artifacts and the aggregate exit behavior remain the same.
 
+`release-notes-aggregate --handoff` adds `handoffPath` and `sectionPath`. Its optional
+verification rejects a mismatched baseline pin, unverifiable PR scope, or incomplete
+required coverage with exit `6`. A current ledger failure under required comparability
+uses exit `4`, matching the Action. These failures leave the requested directory uncreated.
+
+`release-handoff-verify --json` reports the verified manifest SHA-256, scopes, policies, and
+verification findings. `release-draft-compose --json` reports `outputPath`, `operation`
+(`inserted`, `replaced`, or `unchanged`), the aggregate `status`, `currentCoverage`, and
+the manifest SHA-256. Partial report status remains visible when no approved acknowledgments
+are available. Digest or report metadata mismatches exit `6`. Invalid input or an existing
+draft output path exits `1`, and output I/O failures exit `7`.
+
 `release-report-diff --json` emits `clarissimi.release-report-diff/v1` with `status` and
 `repositories` in name order. Each repository includes baseline and current ledger status,
 confirmation coverage, and a `comparison` with PR changes and approval counts. A null ledger

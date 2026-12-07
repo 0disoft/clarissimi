@@ -385,6 +385,16 @@ async function verifyInstalledScopeConfirmation({
   assert.equal(report.schemaVersion, "clarissimi.release-recognition-report/v1");
   assert.deepEqual(report.repositories[0].pullRequests, [42]);
   assert.match(await readFile(aggregate.notesPath, "utf8"), /Coverage: \*\*complete\*\*/);
+  const diff = await invoke(
+    "release-report-diff",
+    ["--baseline", aggregate.reportPath, "--current", aggregate.reportPath],
+    0,
+    ["--import", fixture],
+  );
+  assert.equal(diff.schemaVersion, "clarissimi.release-report-diff/v1");
+  assert.equal(diff.status, "unchanged");
+  assert.equal(diff.repositories[0].comparison.status, "unchanged");
+  assert.equal(diff.repositories[0].baselineConfirmations[0].status, "complete");
 }
 
 async function verifyProposalAndWorkspace(invoke, cwd, ledgerPath, ledger) {

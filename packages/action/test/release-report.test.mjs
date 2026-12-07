@@ -258,7 +258,10 @@ test("baseline comparison uses account identity and reports recognition and evid
   renamed[0].evidenceRefs[0].url = "https://github.com/sample/core/issues/6";
   renamed[1] = record(42, "55", "added", "sample/core");
   await saveLedger(renamed);
-  const updated = await run(options("updated"));
+  const updated = await run({
+    ...options("updated"),
+    INPUT_RELEASE_SNAPSHOT_PATH: "artifacts/updated-snapshot.json",
+  });
   assert.equal(updated.code, 0);
   const changed = JSON.parse(updated.stdout).releaseComparison;
   assert.equal(changed.status, "changed");
@@ -272,6 +275,30 @@ test("baseline comparison uses account identity and reports recognition and evid
       evidenceChanged: 1,
     },
   ]);
+  let cliOutput = "";
+  assert.equal(
+    await runCli(
+      [
+        "release-report-diff",
+        "--baseline",
+        snapshotPath,
+        "--current",
+        JSON.parse(updated.stdout).releaseSnapshotPath,
+        "--json",
+      ],
+      {
+        cwd: root,
+        env: {},
+        stdout: (part) => {
+          cliOutput += part;
+        },
+        stderr: assert.fail,
+        fetch: assert.fail,
+      },
+    ),
+    0,
+  );
+  assert.deepEqual(JSON.parse(cliOutput).repositories[0].comparison, changed);
 
   const newScope = scopeDocument("..");
   newScope.repositories[0].pullRequests = [45, 42];

@@ -166,6 +166,17 @@ An unavailable ledger produces unknown recognition for its selected PRs and does
 other repositories' results. Unresolved or uninspected commits leave coverage partial. A verified
 empty selection remains reportable. An invalid manifest or altered part fails before writing.
 
+`release-report-diff --baseline <report.json> --current <report.json> [--json]` reads two
+trusted `clarissimi.release-recognition-report/v1` files. Each input must be a regular UTF-8
+JSON file of at most 32 MiB. The CLI checks both scope digests against their repository and
+PR sets. Use an aggregate `report.json` or the Action's optional release snapshot.
+
+The diff covers the union of repositories selected or confirmed on either side. It shows
+added and removed selections separately and compares approval records on shared PRs using
+the same rules as the Action. It reports ledger status and known confirmation coverage on
+both sides. An unknown ledger produces unverified findings. The command reads only the two
+report files and prints its result without contacting GitHub or a provider.
+
 `release-plan --scope <path> [--out <plan.json>]` reads the canonical ledger and draft inbox for
 each checkout, and observes both inputs and the ledger writer lock. It uses the candidate-only GitHub
 read budget and never calls a recognition provider while planning. It reports the observed PR

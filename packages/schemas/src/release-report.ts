@@ -13,6 +13,7 @@ import {
 } from "./release-scope.js";
 
 export const RELEASE_REPORT_SCHEMA = "clarissimi.release-recognition-report/v1";
+export const RELEASE_REPORT_DIFF_SCHEMA = "clarissimi.release-report-diff/v1";
 export const MAX_RELEASE_REPORT_BYTES = 32 * 1024 * 1024;
 export const MAX_RELEASE_REPORT_REPOSITORIES = 25;
 export const MAX_RELEASE_REPORT_PRS = 1000;
@@ -38,6 +39,20 @@ export interface ReleaseReportRepository {
 export interface ReleaseReportSnapshot {
   readonly schemaVersion: typeof RELEASE_REPORT_SCHEMA;
   readonly repositories: readonly ReleaseReportRepository[];
+}
+
+export interface ReleaseReportConfirmationCoverage {
+  readonly repository: string;
+  readonly baseSha: string;
+  readonly headSha: string;
+  readonly reviewSha256: string;
+  readonly status: "complete" | "partial";
+  readonly unresolvedCommits: number;
+  readonly uninspectedCommits: number;
+}
+
+export interface ReleaseReportForComparison extends ReleaseReportSnapshot {
+  readonly confirmations: readonly ReleaseReportConfirmationCoverage[] | null;
 }
 
 export function parseReleaseScopeConfirmation(value: unknown) {
@@ -172,6 +187,48 @@ export function parseReleaseReportSnapshot(value: unknown): ReleaseReportSnapsho
     });
   }
   return { schemaVersion: RELEASE_REPORT_SCHEMA, repositories };
+}
+
+export function parseReleaseReportForComparison(
+  value: unknown,
+): ReleaseReportForComparison | undefined {
+  if (!isRecord(value)) return undefined;
+  const snapshot = parseReleaseReportSnapshot(value);
+  if (snapshot === undefined) return undefined;
+  if (value.confirmations === undefined) return { ...snapshot, confirmations: null };
+  if (
+    !Array.isArray(value.confirmations) ||
+    value.confirmations.length > MAX_RELEASE_REPORT_REPOSITORIES
+  )
+    return undefined;
+  const confirmations: ReleaseReportConfirmationCoverage[] = [];
+  for (const entry of value.confirmations as unknown[]) {
+    if (
+      !isRecord(entry) ||
+      !isGitHubRepository(entry.repository) ||
+      entry.repository !== entry.repository.toLowerCase() ||
+      !isSha256(entry.reviewSha256) ||
+      !isCount(entry.unresolvedCommits) ||
+      entry.unresolvedCommits > MAX_RELEASE_REVIEW_COMMITS ||
+      !isCount(entry.uninspectedCommits) ||
+      (entry.status !== "complete" && entry.status !== "partial") ||
+      (entry.status === "complete" && (entry.unresolvedCommits > 0 || entry.uninspectedCommits > 0))
+    )
+      return undefined;
+    const base = parseReleaseReviewTag(entry.base);
+    const head = parseReleaseReviewTag(entry.head);
+    if (base === undefined || head === undefined) return undefined;
+    confirmations.push({
+      repository: entry.repository,
+      baseSha: base.sha,
+      headSha: head.sha,
+      reviewSha256: entry.reviewSha256,
+      status: entry.status,
+      unresolvedCommits: entry.unresolvedCommits,
+      uninspectedCommits: entry.uninspectedCommits,
+    });
+  }
+  return { ...snapshot, confirmations };
 }
 
 function isCount(value: unknown): value is number {

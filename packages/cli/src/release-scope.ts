@@ -25,21 +25,22 @@ export interface ReleaseRepository {
   readonly pullRequests: readonly number[];
 }
 
-export async function readBoundedReleaseJson(path: string, label: string) {
+export async function readBoundedReleaseJson(
+  path: string,
+  label: string,
+  maxBytes = MAX_SCOPE_INPUT_BYTES,
+) {
   try {
-    if (!(await assertRegularFile(path, MAX_SCOPE_INPUT_BYTES))) throw new Error();
+    if (!(await assertRegularFile(path, maxBytes))) throw new Error();
     const file = await open(
       path,
       constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
     );
     try {
       const info = await file.stat();
-      if (!info.isFile() || info.nlink > 1 || info.size > MAX_SCOPE_INPUT_BYTES) throw new Error();
+      if (!info.isFile() || info.nlink > 1 || info.size > maxBytes) throw new Error();
       const chunks: Buffer[] = [];
-      for await (const chunk of file.createReadStream({
-        autoClose: false,
-        end: MAX_SCOPE_INPUT_BYTES,
-      }))
+      for await (const chunk of file.createReadStream({ autoClose: false, end: maxBytes }))
         chunks.push(chunk);
       const bytes = Buffer.concat(chunks);
       if (bytes.length !== info.size) throw new Error();
@@ -49,7 +50,9 @@ export async function readBoundedReleaseJson(path: string, label: string) {
       await file.close();
     }
   } catch {
-    throw new CliUsageError(`${label} must be a readable regular JSON file of at most 256 KiB.`);
+    const limit =
+      maxBytes >= 1024 * 1024 ? `${maxBytes / (1024 * 1024)} MiB` : `${maxBytes / 1024} KiB`;
+    throw new CliUsageError(`${label} must be a readable regular JSON file of at most ${limit}.`);
   }
 }
 

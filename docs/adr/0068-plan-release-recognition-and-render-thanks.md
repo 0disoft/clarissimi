@@ -120,6 +120,19 @@ An optional required policy fails if the baseline is unusable or the same select
 verified. A verified wording or evidence change is informational. The Action retains its
 single-checkout boundary and makes no external calls in this mode.
 
+## Offline release report comparison
+
+`release-report-diff` reads two saved release recognition reports without a checkout, network,
+or provider. It reuses the Action's approval comparison for each repository selected on both
+sides and reports added and removed selections separately. A ledger that cannot be verified
+does not imply an approval was removed. Optional aggregate confirmation metadata describes
+unresolved and uninspected commits independently of the approval comparison.
+
+Both aggregate reports and Action snapshots keep their v1 input format. The new
+`clarissimi.release-report-diff/v1` result reports the difference and each side's coverage.
+An unknown or partial comparison remains an informational CLI result. The existing Action
+policies and output contract still apply to Action runs.
+
 ## Ownership and compatibility
 
 The CLI owns local scope, planning, and staging orchestration. GitHub owns bounded candidate

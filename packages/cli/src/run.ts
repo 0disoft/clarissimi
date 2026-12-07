@@ -51,6 +51,7 @@ import { runRecognizeLive } from "./recognize-live.js";
 import { runRecognizeCandidates } from "./recognize-candidates.js";
 import { runReleaseNotes } from "./release-notes.js";
 import { runReleaseNotesAggregate } from "./release-notes-aggregate.js";
+import { runReleaseReportDiff } from "./release-report-diff.js";
 import { runReleasePlan } from "./release-plan.js";
 import { runReleaseScopeDraft } from "./release-scope-draft.js";
 import { runReleaseScopeConfirm } from "./release-scope-confirm.js";
@@ -140,6 +141,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<CliExi
         return await runReleaseNotes(args, io);
       case "release-notes-aggregate":
         return await runReleaseNotesAggregate(args, io);
+      case "release-report-diff":
+        return await runReleaseReportDiff(args, io);
       case "review-drafts":
         return await runReviewDrafts(args, io);
       case "render-review":

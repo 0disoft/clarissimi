@@ -1,5 +1,25 @@
 # Validation
 
+## 2026-12-07 v1.15.0 offline release report comparison
+
+The CLI compared saved v1 reports without GitHub, a provider, or a local contribution ledger.
+Fixtures separated repository and PR selection changes from approval membership, wording, and
+evidence changes. Missing and invalid ledgers, incomplete tag inspection, and a confirmation
+with zero selected PRs retained explicit coverage findings. Malformed, oversized, inaccessible,
+and linked inputs, and reports with a mismatched scope digest, returned a usage error.
+
+The v1.15.0 CLI read an aggregate report and an Action snapshot produced by v1.14.0. Its
+repository comparison matched the previous Action's strict baseline output. Four date/PR CLI
+Markdown/JSON runs and four bundled Action runs matched the previous outputs byte for byte.
+The same aggregate inputs still produced the same v1 report. Packaged CLI verification exercised
+an aggregate/diff round trip.
+
+Windows `check` passed 1,205 tests with zero failures and four POSIX permission skips. Ubuntu WSL
+`check` passed 1,206 tests with zero failures and one skip for unavailable PowerShell. Standalone
+CLI package verification passed on both platforms. Lint, format, docs, smoke, migration checks,
+and Action bundle freshness passed. WSL release readiness also passed workflow lint and secret
+scanning. Hosted workflows, macOS, and publication were outside this run.
+
 ## 2026-12-07 v1.14.0 aggregate release reports and CI baselines
 
 The aggregate CLI fixture read two scope parts totaling 26 PRs, combined those with an overlapping

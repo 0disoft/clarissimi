@@ -104,6 +104,19 @@ appear under `undated` and are omitted from the acknowledgment groups.
 `unverifiedRepositories`, and `partialConfirmations`. Complete and partial reports both exit
 `0` when saved. Invalid, altered, or conflicting inputs exit `1`, and output I/O failures
 exit `7`.
+
+`release-report-diff --json` emits `clarissimi.release-report-diff/v1` with `status` and
+`repositories` in name order. Each repository includes baseline and current ledger status,
+confirmation coverage, and a `comparison` with PR changes and approval counts. A null ledger
+status means the repository was outside that report's selected PR scope. Null confirmation
+coverage means the input snapshot has no confirmation metadata. Repositories with confirmed
+coverage and no selected PRs on either side report `no_selection`.
+
+Overall status is `partial` for known ledger or commit coverage gaps, `changed` for
+other scope or approval differences, or `unchanged` when there are neither gaps nor changes.
+Each informational result exits `0`. Invalid or unreadable input and scope digest mismatches
+exit `1`. The Action's existing required-baseline policy retains its exit behavior.
+
 `clarissimi workspace-status --json` reports `schemaVersion: clarissimi.workspace-status/v1`
 and `repositories`. Each entry includes its absolute `root`, `ok`, `exitCode`, `ledger`, `config`,
 `outputs`, `inbox`, and `nextActions`. A mixed report still includes every selected entry.

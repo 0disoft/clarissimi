@@ -89,6 +89,9 @@ acknowledgment report. It includes repository-level ledger status and confirmati
 The read-only Action may compare its selected repository with an earlier report and optionally
 require that the same selection can be verified.
 
+Maintainers may compare two saved release reports locally. The comparison distinguishes selected
+repository and PR changes, changes to approved recognition, and gaps in ledger or commit coverage.
+
 ## Evidence Inputs
 
 Clarissimi may collect public repository evidence such as:

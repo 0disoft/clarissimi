@@ -5013,11 +5013,14 @@ function buildReleaseReportRepository(repository, pullRequests, ledgerStatus, se
     records
   };
 }
+function hasValidReleaseReportScope(report) {
+  return report.scopeSha256 === scopeDigest(report.repository, report.pullRequests);
+}
 function compareReleaseReport(current, baseline) {
   if ("issue" in baseline)
     return unverified(current, baseline.issue);
   const before = baseline.repository;
-  if (before.repository !== current.repository || before.scopeSha256 !== scopeDigest(before.repository, before.pullRequests))
+  if (before.repository !== current.repository || !hasValidReleaseReportScope(before))
     return unverified(current, "baseline_invalid");
   const prior = new Set(before.pullRequests);
   const selected = new Set(current.pullRequests);

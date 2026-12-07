@@ -79,16 +79,17 @@ export interface ReleaseReportComparison {
   readonly approvalChanges: readonly ReleaseApprovalChanges[];
 }
 
+export function hasValidReleaseReportScope(report: ReleaseReportRepository): boolean {
+  return report.scopeSha256 === scopeDigest(report.repository, report.pullRequests);
+}
+
 export function compareReleaseReport(
   current: ReleaseReportRepository,
   baseline: ReleaseReportBaseline,
 ): ReleaseReportComparison {
   if ("issue" in baseline) return unverified(current, baseline.issue);
   const before = baseline.repository;
-  if (
-    before.repository !== current.repository ||
-    before.scopeSha256 !== scopeDigest(before.repository, before.pullRequests)
-  )
+  if (before.repository !== current.repository || !hasValidReleaseReportScope(before))
     return unverified(current, "baseline_invalid");
 
   const prior = new Set(before.pullRequests);

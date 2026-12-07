@@ -154,6 +154,16 @@ The command verifies the saved scope hashes and writes `notes.md` and `report.js
 unknown recognition for unreadable ledgers and keeps uninspected or unresolved commits visible.
 The report can serve as a release-report Action baseline for its selected repository.
 
+Compare two saved aggregate reports or Action snapshots before running the workflow again:
+
+```sh
+clarissimi release-report-diff --baseline previous/report.json --current release-report/report.json
+clarissimi release-report-diff --baseline previous/report.json --current release-report/report.json --json
+```
+
+The comparison is local. It shows changes to the selected repositories and PRs, approval
+changes on shared PRs, and follow-up steps when a ledger or tag comparison is incomplete.
+
 Create a scope JSON file with the local checkout and GitHub name for each repository. Relative
 paths start at the scope file. List merged PRs for planning or PR-scoped acknowledgments.
 Date-based acknowledgments also accept a scope with no PR lists.

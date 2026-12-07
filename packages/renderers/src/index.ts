@@ -35,6 +35,7 @@ export {
   renderReleaseNotesMarkdown,
 } from "./release-notes.js";
 export * from "./release-report.js";
+export { compareSavedReleaseReports } from "./release-report-diff.js";
 export { AllContributorsDecisionsError } from "./all-contributors-review.js";
 export {
   AllContributorsConfigError,

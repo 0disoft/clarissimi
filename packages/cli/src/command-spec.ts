@@ -550,6 +550,26 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     ],
   },
   {
+    name: "release-report-diff",
+    description: "Compare approved recognition and coverage in two saved release reports offline.",
+    usage:
+      "clarissimi release-report-diff --baseline <report.json> --current <report.json> [--json]",
+    flags: [
+      {
+        name: "baseline",
+        description: "Read the earlier aggregate report or Action snapshot.",
+        valueLabel: "path",
+      },
+      {
+        name: "current",
+        description: "Read the current aggregate report or Action snapshot.",
+        valueLabel: "path",
+      },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
     name: "workspace-status",
     description:
       "Check local ledgers, derived outputs, and draft inboxes across selected repositories.",

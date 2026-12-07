@@ -81,6 +81,12 @@ export async function writeGitHubOutputs(
       ...(summary.releaseNotesPath === undefined
         ? {}
         : { "release-notes-path": summary.releaseNotesPath }),
+      ...(summary.releaseSnapshotPath === undefined
+        ? {}
+        : { "release-snapshot-path": summary.releaseSnapshotPath }),
+      ...(summary.releaseComparison === undefined
+        ? {}
+        : { "release-comparison-status": summary.releaseComparison.status }),
     });
   }
 
@@ -184,6 +190,19 @@ export async function writeGitHubStepSummary(
       ["Unknown PRs", String(summary.releaseUnknownPullRequests.length)],
       ["Approved records", String(summary.releaseApprovedRecords)],
     );
+    if (summary.releaseComparison !== undefined) {
+      const comparison = summary.releaseComparison;
+      rows.push(
+        ["Baseline comparison", comparison.status],
+        [
+          "Added or removed PRs",
+          `${comparison.addedPullRequests.length} added, ${comparison.removedPullRequests.length} removed`,
+        ],
+        ["PRs with approval changes", String(comparison.approvalChanges.length)],
+        ["Unverified comparison PRs", String(comparison.unverifiedPullRequests.length)],
+      );
+      if (comparison.reason !== undefined) rows.push(["Comparison reason", comparison.reason]);
+    }
   }
 
   if (summary.mode === "dry-run" && summary.skippedReason !== undefined) {

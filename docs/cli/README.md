@@ -144,6 +144,16 @@ works with `release-notes --scope-prs` or the Action's `release-report` mode. Us
 when the local repository differs from the current directory. The output directory must be new
 and its parent must exist.
 
+Combine split scopes or multiple checkouts by repeating `--confirmed`:
+
+```sh
+clarissimi release-notes-aggregate --confirmed confirmed/confirmed.json --confirmed docs-release/confirmed.json --out-dir release-report
+```
+
+The command verifies the saved scope hashes and writes `notes.md` and `report.json`. It reports
+unknown recognition for unreadable ledgers and keeps uninspected or unresolved commits visible.
+The report can serve as a release-report Action baseline for its selected repository.
+
 Create a scope JSON file with the local checkout and GitHub name for each repository. Relative
 paths start at the scope file. List merged PRs for planning or PR-scoped acknowledgments.
 Date-based acknowledgments also accept a scope with no PR lists.

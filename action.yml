@@ -61,6 +61,15 @@ inputs:
   release-notes-path:
     description: Optional new workspace-relative Markdown file for release-report acknowledgments.
     required: false
+  release-snapshot-path:
+    description: Optional new workspace-relative JSON snapshot of the scoped approved records.
+    required: false
+  release-baseline-path:
+    description: Optional workspace-relative release recognition report JSON to compare.
+    required: false
+  release-baseline-policy:
+    description: Use report for informational comparison, or require-comparable to require the same verifiable PR scope.
+    required: false
   provider:
     description: Draft provider id. Omit to use config-path provider or the runner fake default; use openai-compatible for an explicit live provider.
     required: false
@@ -171,6 +180,12 @@ outputs:
   release-notes-path:
     description: Absolute path to the optional release-report Markdown artifact.
     value: ${{ steps.clarissimi.outputs.release-notes-path }}
+  release-snapshot-path:
+    description: Absolute path to the optional release-report snapshot artifact.
+    value: ${{ steps.clarissimi.outputs.release-snapshot-path }}
+  release-comparison-status:
+    description: Optional baseline comparison status. One of unchanged, changed, scope_changed, or unverified.
+    value: ${{ steps.clarissimi.outputs.release-comparison-status }}
 
 runs:
   using: composite
@@ -196,6 +211,9 @@ runs:
         INPUT_SUMMARY_PATH: ${{ inputs.summary-path }}
         INPUT_RELEASE_SCOPE_PATH: ${{ inputs.release-scope-path }}
         INPUT_RELEASE_NOTES_PATH: ${{ inputs.release-notes-path }}
+        INPUT_RELEASE_SNAPSHOT_PATH: ${{ inputs.release-snapshot-path }}
+        INPUT_RELEASE_BASELINE_PATH: ${{ inputs.release-baseline-path }}
+        INPUT_RELEASE_BASELINE_POLICY: ${{ inputs.release-baseline-policy }}
         INPUT_PROVIDER: ${{ inputs.provider }}
         INPUT_PROVIDER_MODEL: ${{ inputs.provider-model }}
         INPUT_PROVIDER_ENDPOINT: ${{ inputs.provider-endpoint }}

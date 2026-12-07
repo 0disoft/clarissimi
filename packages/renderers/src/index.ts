@@ -31,8 +31,10 @@ export { renderReviewPage } from "./review-page.js";
 export {
   buildReleaseNotesDocument,
   buildScopedReleaseNotesDocument,
+  buildScopedReleaseNotesFromRecords,
   renderReleaseNotesMarkdown,
 } from "./release-notes.js";
+export * from "./release-report.js";
 export { AllContributorsDecisionsError } from "./all-contributors-review.js";
 export {
   AllContributorsConfigError,

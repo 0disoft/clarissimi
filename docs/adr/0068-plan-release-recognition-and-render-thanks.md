@@ -103,6 +103,23 @@ new directory. The manifest binds each part to its canonical JSON digest. Confir
 and the maintainer supplies the local checkout. Planning and approval continue to check their own
 inputs when the generated scopes are used.
 
+## Aggregated reports and baseline comparison
+
+`release-notes-aggregate` accepts explicitly selected confirmation manifests. It checks the
+saved scope hashes and repository/PR selection, combines overlapping selections, and reads
+one ledger per selected repository checkout. It writes Markdown and a
+`clarissimi.release-recognition-report/v1` JSON report in a new directory. The report identifies
+missing or invalid ledgers and unresolved or uninspected scope coverage. The two existing
+`release-notes` formats retain their contracts.
+
+The read-only Action can emit a report snapshot in the same format and compare the checked-out
+repository with a snapshot or an aggregate report. The comparison fingerprints the canonical
+repository and PR set, and links wording and evidence changes to stable ledger identities.
+Account login changes and records outside the common PR scope do not count as approval changes.
+An optional required policy fails if the baseline is unusable or the same selection cannot be
+verified. A verified wording or evidence change is informational. The Action retains its
+single-checkout boundary and makes no external calls in this mode.
+
 ## Ownership and compatibility
 
 The CLI owns local scope, planning, and staging orchestration. GitHub owns bounded candidate

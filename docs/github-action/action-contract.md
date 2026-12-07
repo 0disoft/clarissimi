@@ -163,6 +163,20 @@ new workspace-relative paths. A missing, invalid, or unreadable ledger marks eve
 unknown, writes the diagnostic summary, and exits `4`. With a valid ledger, PRs without approved
 records are pending and do not fail the report. Invalid input exits `1`.
 
+`INPUT_RELEASE_SNAPSHOT_PATH` optionally saves a
+`clarissimi.release-recognition-report/v1` snapshot at a new workspace-relative path.
+`INPUT_RELEASE_BASELINE_PATH` reads at most 32 MiB of trusted snapshot or aggregate report
+JSON. The Action uses the section for its checked-out repository. It compares the canonical
+repository and PR set and classifies record additions and removals, public wording or
+contribution-type changes, and public evidence changes on shared PRs. Account logins,
+evidence ordering, and records outside the shared scope do not affect the approval comparison.
+
+The default `INPUT_RELEASE_BASELINE_POLICY=report` treats comparison findings as informational.
+`require-comparable` requires a baseline path and exits `6` if the snapshot or same PR scope
+cannot be verified. Verified changes still exit `0`. The current ledger retains its existing
+failure behavior. Baseline, snapshot, and summary require separate files. This policy is
+independent of the pull request review gate.
+
 Dry-run mode reads provider credentials only when `provider` is explicitly set to
 `openai-compatible`. The default provider is `fake`. The default Action mode is `propose`, which
 reads `GITHUB_TOKEN` for live GitHub collection and proposal pull request creation or update.

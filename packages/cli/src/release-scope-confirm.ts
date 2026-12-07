@@ -1,5 +1,3 @@
-import { constants } from "node:fs";
-import { open } from "node:fs/promises";
 import { join } from "node:path";
 
 import { canonicalJsonSha256 } from "@clarissimi/core";
@@ -13,9 +11,10 @@ import {
 
 import { CliUsageError, getBooleanFlag, getStringFlag, type ParsedArgs } from "./args.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
-import { parseJsonText, resolveFromCwd, type CliIo } from "./io.js";
+import { resolveFromCwd, type CliIo } from "./io.js";
 import { writeFailure, writeOutput } from "./output.js";
-import { assertRegularFile, contentSha256 } from "./progress-files.js";
+import { contentSha256 } from "./progress-files.js";
+import { readBoundedReleaseJson } from "./release-scope.js";
 import {
   createReleaseScopeParts,
   resolveReleaseScopeDirectory,
@@ -23,7 +22,6 @@ import {
 } from "./release-scope-output.js";
 
 const COMMAND = "release-scope-confirm";
-const MAX_INPUT_BYTES = 256 * 1024;
 
 export async function runReleaseScopeConfirm(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
   const reviewPath = getStringFlag(args, "review");
@@ -43,7 +41,7 @@ export async function runReleaseScopeConfirm(args: ParsedArgs, io: CliIo): Promi
       "Use --review <review.json> with --template or with --decisions <decisions.json> and --out-dir <new-directory>.",
     );
 
-  const input = await readReleaseScopeDocument(io, reviewPath, "Review");
+  const input = await readBoundedReleaseJson(resolveFromCwd(io.cwd, reviewPath), "Review");
   const report = parseReleaseScopeReview(input.value);
   if (report === undefined)
     throw new CliUsageError(
@@ -61,7 +59,10 @@ export async function runReleaseScopeConfirm(args: ParsedArgs, io: CliIo): Promi
     return CLI_EXIT_CODES.success;
   }
 
-  const decisionsInput = await readReleaseScopeDocument(io, selection.decisionsPath, "Decisions");
+  const decisionsInput = await readBoundedReleaseJson(
+    resolveFromCwd(io.cwd, selection.decisionsPath),
+    "Decisions",
+  );
   const decisionFile = parseReleaseScopeDecisions(decisionsInput.value);
   if (decisionFile === undefined)
     throw new CliUsageError(
@@ -143,31 +144,5 @@ export async function runReleaseScopeConfirm(args: ParsedArgs, io: CliIo): Promi
     if (error instanceof CliUsageError) throw error;
     writeFailure(io, args, COMMAND, error);
     return CLI_EXIT_CODES.writeFailure;
-  }
-}
-
-async function readReleaseScopeDocument(io: CliIo, input: string, label: "Review" | "Decisions") {
-  const path = resolveFromCwd(io.cwd, input);
-  try {
-    if (!(await assertRegularFile(path, MAX_INPUT_BYTES))) throw new Error();
-    const file = await open(
-      path,
-      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
-    );
-    try {
-      const info = await file.stat();
-      if (!info.isFile() || info.nlink > 1 || info.size > MAX_INPUT_BYTES) throw new Error();
-      const chunks: Buffer[] = [];
-      for await (const chunk of file.createReadStream({ autoClose: false, end: MAX_INPUT_BYTES }))
-        chunks.push(chunk);
-      const bytes = Buffer.concat(chunks);
-      if (bytes.length !== info.size) throw new Error();
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      return { bytes, value: parseJsonText(text, path) };
-    } finally {
-      await file.close();
-    }
-  } catch {
-    throw new CliUsageError(`${label} must be a readable regular JSON file of at most 256 KiB.`);
   }
 }

@@ -5,7 +5,7 @@ import { escapeHtml } from "./html.js";
 import { escapeMarkdown, normalizeMarkdownLinkDestination } from "./markdown.js";
 import { normalizeSafeHttpsUrl } from "./safe-url.js";
 import type { IndexedContributionLedger } from "./ledger.js";
-import { RendererValidationError } from "./types.js";
+import { RendererValidationError, type PublicContributionRecord } from "./types.js";
 
 interface ReleaseNoteIdentity {
   readonly repository: string;
@@ -29,6 +29,16 @@ interface ReleaseWindow {
   readonly until: string;
 }
 
+interface ReleaseRecords {
+  readonly repository: string;
+  readonly records: readonly PublicContributionRecord[];
+}
+
+interface ReleaseSelection {
+  readonly repository: string;
+  readonly pullRequests: readonly number[];
+}
+
 export function buildReleaseNotesDocument(
   ledgers: readonly ReleaseLedger[],
   window: ReleaseWindow,
@@ -37,7 +47,7 @@ export function buildReleaseNotesDocument(
     schemaVersion: "clarissimi.release-notes/v1",
     repositories: ledgers.map(({ repository }) => repository).sort(compareDeterministically),
     window,
-    ...collectReleaseNotes(ledgers, selectMergeDates(window)),
+    ...collectReleaseNotes(releaseRecords(ledgers), selectMergeDates(window)),
   } as const;
 }
 
@@ -45,7 +55,21 @@ export function buildScopedReleaseNotesDocument(
   ledgers: readonly (ReleaseLedger & { readonly pullRequests: readonly number[] })[],
   window?: ReleaseWindow,
 ) {
-  const selection = ledgers
+  return buildScopedReleaseNotes(ledgers, releaseRecords(ledgers), window);
+}
+
+export function buildScopedReleaseNotesFromRecords(
+  sources: readonly (ReleaseRecords & ReleaseSelection)[],
+) {
+  return buildScopedReleaseNotes(sources, sources);
+}
+
+function buildScopedReleaseNotes(
+  selections: readonly ReleaseSelection[],
+  records: Iterable<ReleaseRecords>,
+  window?: ReleaseWindow,
+) {
+  const selection = selections
     .map(({ repository, pullRequests }) => ({
       repository,
       pullRequests: [...pullRequests].sort((left, right) => left - right),
@@ -60,11 +84,15 @@ export function buildScopedReleaseNotesDocument(
     selection,
     window: window ?? null,
     ...collectReleaseNotes(
-      ledgers,
+      records,
       window === undefined ? (mergedAt) => mergedAt ?? null : selectMergeDates(window),
       selected,
     ),
   } as const;
+}
+
+function* releaseRecords(ledgers: readonly ReleaseLedger[]): Iterable<ReleaseRecords> {
+  for (const { repository, ledger } of ledgers) yield { repository, records: ledger.append([]) };
 }
 
 function selectMergeDates(window: ReleaseWindow) {
@@ -86,14 +114,14 @@ function selectMergeDates(window: ReleaseWindow) {
 }
 
 function collectReleaseNotes<MergeDate extends string | null>(
-  ledgers: readonly ReleaseLedger[],
+  sources: Iterable<ReleaseRecords>,
   pickMergeDate: (mergedAt: string | undefined) => MergeDate | undefined,
   selected?: ReadonlyMap<string, ReadonlySet<number>>,
 ) {
   const entries = new Map<ContributionType, ReleaseNote<MergeDate>[]>();
   const undated: ReleaseNoteIdentity[] = [];
-  for (const { repository, ledger } of ledgers) {
-    for (const record of ledger.append([])) {
+  for (const { repository, records } of sources) {
+    for (const record of records) {
       if (record.source.repository.toLowerCase() !== repository.toLowerCase()) continue;
       const { pullRequestNumber } = record.source;
       if (selected !== undefined && !selected.get(repository)?.has(pullRequestNumber)) continue;

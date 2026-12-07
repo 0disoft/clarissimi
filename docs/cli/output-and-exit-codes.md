@@ -100,6 +100,10 @@ has exit `1`. Progress write and lock failures have exit `7`.
 The v2 document has `window: null` without date flags and includes selected records with
 `mergedAt: null` when they lack dates. When a window is supplied, selected records without dates
 appear under `undated` and are omitted from the acknowledgment groups.
+`release-notes-aggregate --json` reports `status`, `reportPath`, `notesPath`, `included`,
+`unverifiedRepositories`, and `partialConfirmations`. Complete and partial reports both exit
+`0` when saved. Invalid, altered, or conflicting inputs exit `1`, and output I/O failures
+exit `7`.
 `clarissimi workspace-status --json` reports `schemaVersion: clarissimi.workspace-status/v1`
 and `repositories`. Each entry includes its absolute `root`, `ok`, `exitCode`, `ledger`, `config`,
 `outputs`, `inbox`, and `nextActions`. A mixed report still includes every selected entry.

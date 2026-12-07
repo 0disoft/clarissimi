@@ -84,6 +84,11 @@ confirmed PR selection with the original review digest, the pinned tag commits, 
 coverage gaps. The saved selection supplies regular v1 scope files for the existing release
 planning and acknowledgment commands.
 
+Maintainers may combine confirmed scope parts across releases and checkouts into one
+acknowledgment report. It includes repository-level ledger status and confirmation coverage.
+The read-only Action may compare its selected repository with an earlier report and optionally
+require that the same selection can be verified.
+
 ## Evidence Inputs
 
 Clarissimi may collect public repository evidence such as:

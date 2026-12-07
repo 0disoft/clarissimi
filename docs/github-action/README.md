@@ -139,6 +139,13 @@ This example uses the local Clarissimi Action checkout. In a consuming repositor
 Clarissimi ref that includes `release-report`. Markdown and JSON artifact paths are optional.
 For large Markdown results, use the artifact to read the full text.
 
+Set `release-snapshot-path: artifacts/current.json` to save a baseline for a later run. For
+comparison, place a trusted snapshot or a CLI aggregate `report.json` in the checkout and set
+`release-baseline-path` to that file. The Action reports PRs added or removed from the scope
+and counts approval, wording, and evidence changes per shared PR. To fail when the same
+selection cannot be verified, set `release-baseline-policy: require-comparable`. Verified
+changes still produce a successful report.
+
 ## Pre-Merge Decision Gate
 
 The `v1.8.0` gate reads the pull request event, bounded issue comments, and current repository

@@ -1424,6 +1424,57 @@ var MAX_RELEASE_REVIEW_COMMITS = 100;
 var RELEASE_COMPARE_PAGE_SIZE = 25;
 var MAX_RELEASE_COMPARE_PAGES = MAX_RELEASE_REVIEW_COMMITS / RELEASE_COMPARE_PAGE_SIZE;
 
+// packages/schemas/dist/release-report.js
+var RELEASE_REPORT_SCHEMA = "clarissimi.release-recognition-report/v1";
+var MAX_RELEASE_REPORT_BYTES = 32 * 1024 * 1024;
+var MAX_RELEASE_REPORT_REPOSITORIES = 25;
+var MAX_RELEASE_REPORT_PRS = 1e3;
+var ledgerStatuses = ["valid", "missing", "invalid", "unreadable"];
+function parseReleaseReportSnapshot(value) {
+  if (!isRecord3(value) || value.schemaVersion !== RELEASE_REPORT_SCHEMA || !Array.isArray(value.repositories) || value.repositories.length > MAX_RELEASE_REPORT_REPOSITORIES)
+    return void 0;
+  const repositories = [];
+  const seen = /* @__PURE__ */ new Set();
+  let prCount = 0;
+  for (const entry of value.repositories) {
+    if (!isRecord3(entry) || !isGitHubRepository(entry.repository) || entry.repository !== entry.repository.toLowerCase() || seen.has(entry.repository) || !isSha256(entry.scopeSha256) || !Array.isArray(entry.pullRequests) || entry.pullRequests.length === 0 || entry.pullRequests.length + prCount > MAX_RELEASE_REPORT_PRS || !entry.pullRequests.every(isPullRequestNumber) || new Set(entry.pullRequests).size !== entry.pullRequests.length || !Array.isArray(entry.records))
+      return void 0;
+    const ledgerStatus = ledgerStatuses.find((status) => status === entry.ledgerStatus);
+    if (ledgerStatus === void 0 || ledgerStatus !== "valid" && entry.records.length !== 0)
+      return void 0;
+    const pullRequests = new Set(entry.pullRequests);
+    const records = [];
+    const identities = /* @__PURE__ */ new Set();
+    for (const record of entry.records) {
+      if (!isRecord3(record) || !isPullRequestNumber(record.pullRequestNumber) || !pullRequests.has(record.pullRequestNumber) || !isSha256(record.identitySha256) || identities.has(record.identitySha256) || !isSha256(record.recognitionSha256) || !isSha256(record.evidenceSha256))
+        return void 0;
+      identities.add(record.identitySha256);
+      records.push({
+        pullRequestNumber: record.pullRequestNumber,
+        identitySha256: record.identitySha256,
+        recognitionSha256: record.recognitionSha256,
+        evidenceSha256: record.evidenceSha256
+      });
+    }
+    seen.add(entry.repository);
+    prCount += pullRequests.size;
+    repositories.push({
+      repository: entry.repository,
+      pullRequests: [...pullRequests].sort((left, right) => left - right),
+      scopeSha256: entry.scopeSha256,
+      ledgerStatus,
+      records
+    });
+  }
+  return { schemaVersion: RELEASE_REPORT_SCHEMA, repositories };
+}
+function isSha256(value) {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+function isRecord3(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 // packages/github/dist/release-range.js
 var MAX_TAG_OBJECTS = 4;
 var RELEASE_REQUEST_LIMIT = 2 * (1 + MAX_TAG_OBJECTS) + MAX_RELEASE_COMPARE_PAGES + MAX_RELEASE_REVIEW_COMMITS;
@@ -1591,7 +1642,7 @@ function parseReviewComment(value) {
   assignOptional(comment, "htmlUrl", expectOptionalNullableString(value.html_url, "html_url"));
   assignOptional(comment, "path", expectOptionalNullableString(value.path, "path"));
   assignOptional(comment, "diffHunk", expectOptionalNullableString(value.diff_hunk, "diff_hunk"));
-  if (isRecord3(value.user)) {
+  if (isRecord4(value.user)) {
     const user = {
       id: expectStringOrNumber(value.user.id, "user.id"),
       login: expectString(value.user.login, "user.login")
@@ -1611,7 +1662,7 @@ function parseReview(value) {
   const review = { id: expectStringOrNumber(value.id, "review.id"), state };
   assignOptional(review, "body", expectOptionalNullableText(value.body, "review.body"));
   assignOptional(review, "htmlUrl", expectOptionalNullableString(value.html_url, "review.html_url"));
-  if (isRecord3(value.user))
+  if (isRecord4(value.user))
     assignOptional(review, "user", parseActor(value.user));
   return review;
 }
@@ -1621,10 +1672,10 @@ function parseIssue(value) {
     number: expectNumber(value.number, "issue.number"),
     title: expectString(value.title, "issue.title"),
     htmlUrl: expectString(value.html_url, "issue.html_url"),
-    isPullRequest: isRecord3(value.pull_request)
+    isPullRequest: isRecord4(value.pull_request)
   };
   assignOptional(issue, "body", expectOptionalNullableText(value.body, "issue.body"));
-  if (isRecord3(value.user))
+  if (isRecord4(value.user))
     assignOptional(issue, "user", parseActor(value.user));
   return issue;
 }
@@ -1776,7 +1827,7 @@ function parseOptionalJson(text) {
   }
 }
 function githubMessage(value) {
-  if (isRecord3(value) && typeof value.message === "string") {
+  if (isRecord4(value) && typeof value.message === "string") {
     return value.message;
   }
   return "GitHub API request failed.";
@@ -1815,11 +1866,11 @@ function expectStringOrNumber(value, field) {
   return value;
 }
 function assertRecord(value, name) {
-  if (!isRecord3(value)) {
+  if (!isRecord4(value)) {
     throw new GitHubApiClientError("unexpected_response", `GitHub API ${name} response must be an object.`);
   }
 }
-function isRecord3(value) {
+function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function assignOptional(target, key, value) {
@@ -3116,26 +3167,26 @@ function assignOptional4(target, key, value) {
 
 // packages/action/dist/event.js
 function resolveGitHubEventPayload(value) {
-  if (!isRecord4(value)) {
+  if (!isRecord5(value)) {
     return {
       kind: "skipped",
       reason: "GitHub event payload must be a JSON object."
     };
   }
-  if (!isRecord4(value.repository) || typeof value.repository.full_name !== "string") {
+  if (!isRecord5(value.repository) || typeof value.repository.full_name !== "string") {
     return {
       kind: "skipped",
       reason: "GitHub event payload does not include repository.full_name."
     };
   }
-  if (!isRecord4(value.pull_request)) {
+  if (!isRecord5(value.pull_request)) {
     return {
       kind: "skipped",
       reason: "GitHub event payload does not include a pull_request object."
     };
   }
   const pullRequest = value.pull_request;
-  const contributorKind = isRecord4(pullRequest.user) ? parseActorKind(pullRequest.user.type) : void 0;
+  const contributorKind = isRecord5(pullRequest.user) ? parseActorKind(pullRequest.user.type) : void 0;
   const mergedAt = typeof pullRequest.merged_at === "string" ? pullRequest.merged_at : void 0;
   if (mergedAt === void 0) {
     return {
@@ -3143,7 +3194,7 @@ function resolveGitHubEventPayload(value) {
       reason: "GitHub pull request event is not a merged pull request."
     };
   }
-  if (!isRecord4(pullRequest.user)) {
+  if (!isRecord5(pullRequest.user)) {
     return {
       kind: "skipped",
       reason: "GitHub pull request event does not include pull_request.user."
@@ -3192,7 +3243,7 @@ function parseLabels2(value) {
     return [];
   }
   return value.flatMap((entry) => {
-    if (!isRecord4(entry) || typeof entry.name !== "string") {
+    if (!isRecord5(entry) || typeof entry.name !== "string") {
       return [];
     }
     return [
@@ -3205,7 +3256,7 @@ function parseLabels2(value) {
 function optionalString(value) {
   return typeof value === "string" ? value : void 0;
 }
-function isRecord4(value) {
+function isRecord5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -3529,7 +3580,7 @@ function createGitHubPullRequestClient(options) {
         }
         throw error;
       }
-      if (!isRecord5(response)) {
+      if (!isRecord6(response)) {
         throw new ProposalPullRequestClientError("unexpected", "GitHub repository permission response must be an object.");
       }
       const permission = response.permission;
@@ -3752,12 +3803,12 @@ function parseRetryAfterMs(response) {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : void 0;
 }
 function parsePullRequest2(value) {
-  if (!isRecord5(value)) {
+  if (!isRecord6(value)) {
     throw new ProposalPullRequestClientError("unexpected", "GitHub pull request response must be an object.");
   }
   const head = value.head;
   const base = value.base;
-  if (!isRecord5(head) || !isRecord5(base)) {
+  if (!isRecord6(head) || !isRecord6(base)) {
     throw new ProposalPullRequestClientError("unexpected", "GitHub pull request response must include head and base refs.");
   }
   return {
@@ -3769,7 +3820,7 @@ function parsePullRequest2(value) {
   };
 }
 function parseSourcePullRequestComment(value) {
-  if (!isRecord5(value) || !isRecord5(value.user)) {
+  if (!isRecord6(value) || !isRecord6(value.user)) {
     throw new ProposalPullRequestClientError("unexpected", "GitHub source pull request comment response must include an author.");
   }
   const app = value.performed_via_github_app;
@@ -3781,7 +3832,7 @@ function parseSourcePullRequestComment(value) {
     authorType: expectString3(value.user.type, "user.type")
   };
   const authorAssociation = typeof value.author_association === "string" && value.author_association.trim().length > 0 ? value.author_association : void 0;
-  if (isRecord5(app) && typeof app.slug === "string" && app.slug.trim().length > 0) {
+  if (isRecord6(app) && typeof app.slug === "string" && app.slug.trim().length > 0) {
     return {
       ...comment,
       ...authorAssociation === void 0 ? {} : { authorAssociation },
@@ -3824,7 +3875,7 @@ function parseOptionalJson2(text) {
   }
 }
 function githubMessage2(value) {
-  if (isRecord5(value) && typeof value.message === "string") {
+  if (isRecord6(value) && typeof value.message === "string") {
     const normalized = value.message.replace(/\s+/g, " ").trim();
     if (normalized.length > 0) {
       return normalized.length <= 500 ? normalized : `${normalized.slice(0, 497)}...`;
@@ -3862,7 +3913,7 @@ function expectNumber3(value, field) {
   }
   return value;
 }
-function isRecord5(value) {
+function isRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -4025,18 +4076,18 @@ function isTrustedMaintainerComment(comment) {
   return comment.authorType === "User" && TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation ?? "");
 }
 function parsePullRequestEvent(value) {
-  if (!isRecord6(value) || !isRecord6(value.repository) || !isRecord6(value.pull_request)) {
+  if (!isRecord7(value) || !isRecord7(value.repository) || !isRecord7(value.pull_request)) {
     throw new ReviewGateError("invalid_event", "Review gate requires a GitHub pull request event payload.");
   }
   const head = value.pull_request.head;
   const repository = value.repository.full_name;
   const pullRequestNumber = value.pull_request.number;
-  if (!isRecord6(head) || typeof repository !== "string" || !/^[^/\s]+\/[^/\s]+$/.test(repository) || typeof pullRequestNumber !== "number" || !Number.isInteger(pullRequestNumber) || pullRequestNumber <= 0 || typeof head.sha !== "string" || !/^[a-f0-9]{40}$/i.test(head.sha)) {
+  if (!isRecord7(head) || typeof repository !== "string" || !/^[^/\s]+\/[^/\s]+$/.test(repository) || typeof pullRequestNumber !== "number" || !Number.isInteger(pullRequestNumber) || pullRequestNumber <= 0 || typeof head.sha !== "string" || !/^[a-f0-9]{40}$/i.test(head.sha)) {
     throw new ReviewGateError("invalid_event", "Review gate pull request event fields are invalid.");
   }
   return { repository, pullRequestNumber, headSha: head.sha };
 }
-function isRecord6(value) {
+function isRecord7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -4248,7 +4299,7 @@ function assertRepositorySafePublicRecord(record) {
   }
 }
 function normalizeLegacyMergedAt(value) {
-  if (!isRecord7(value) || !isRecord7(value.source)) {
+  if (!isRecord8(value) || !isRecord8(value.source)) {
     return value;
   }
   const mergedAt = value.source.mergedAt;
@@ -4442,7 +4493,7 @@ function sortJsonValue2(value) {
   if (Array.isArray(value)) {
     return value.map(sortJsonValue2);
   }
-  if (isRecord7(value)) {
+  if (isRecord8(value)) {
     const sorted = {};
     Object.keys(value).sort().forEach((key) => {
       sorted[key] = sortJsonValue2(value[key]);
@@ -4451,7 +4502,7 @@ function sortJsonValue2(value) {
   }
   return value;
 }
-function isRecord7(value) {
+function isRecord8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -4823,7 +4874,10 @@ function renderPreparedDerivedOutputs(records, markdownOptions) {
 
 // packages/renderers/dist/release-notes.js
 function buildScopedReleaseNotesDocument(ledgers, window) {
-  const selection = ledgers.map(({ repository, pullRequests }) => ({
+  return buildScopedReleaseNotes(ledgers, releaseRecords(ledgers), window);
+}
+function buildScopedReleaseNotes(selections, records, window) {
+  const selection = selections.map(({ repository, pullRequests }) => ({
     repository,
     pullRequests: [...pullRequests].sort((left, right) => left - right)
   })).sort((left, right) => compareDeterministically(left.repository, right.repository));
@@ -4833,8 +4887,12 @@ function buildScopedReleaseNotesDocument(ledgers, window) {
     repositories: selection.map(({ repository }) => repository),
     selection,
     window: window ?? null,
-    ...collectReleaseNotes(ledgers, window === void 0 ? (mergedAt) => mergedAt ?? null : selectMergeDates(window), selected)
+    ...collectReleaseNotes(records, window === void 0 ? (mergedAt) => mergedAt ?? null : selectMergeDates(window), selected)
   };
+}
+function* releaseRecords(ledgers) {
+  for (const { repository, ledger } of ledgers)
+    yield { repository, records: ledger.append([]) };
 }
 function selectMergeDates(window) {
   const start = Date.parse(window.from);
@@ -4854,11 +4912,11 @@ function selectMergeDates(window) {
     return timestamp < start || timestamp >= end ? void 0 : mergedAt;
   };
 }
-function collectReleaseNotes(ledgers, pickMergeDate, selected) {
+function collectReleaseNotes(sources, pickMergeDate, selected) {
   const entries = /* @__PURE__ */ new Map();
   const undated = [];
-  for (const { repository, ledger } of ledgers) {
-    for (const record of ledger.append([])) {
+  for (const { repository, records } of sources) {
+    for (const record of records) {
       if (record.source.repository.toLowerCase() !== repository.toLowerCase())
         continue;
       const { pullRequestNumber } = record.source;
@@ -4928,6 +4986,117 @@ function renderIdentity({ repository, pullRequestNumber, login }) {
 }
 function literalMarkdown(value) {
   return escapeHtml(escapeMarkdown(value.replace(/\s+/g, " ").trim()));
+}
+
+// packages/renderers/dist/release-report.js
+function selectReleaseReportRecords(records, repository, pullRequests) {
+  const selected = new Set(pullRequests);
+  return records.filter(({ source }) => source.repository.toLowerCase() === repository && selected.has(source.pullRequestNumber));
+}
+function buildReleaseReportRepository(repository, pullRequests, ledgerStatus, selectedRecords) {
+  const selection = [...pullRequests].sort((left, right) => left - right);
+  const records = selectedRecords.map((record) => ({
+    pullRequestNumber: record.source.pullRequestNumber,
+    identitySha256: canonicalJsonSha256(contributionIdentityKey(record)),
+    recognitionSha256: canonicalJsonSha256({
+      contributionType: record.contributionType,
+      publicRecognitionText: record.publicRecognitionText
+    }),
+    evidenceSha256: canonicalJsonSha256(Array.from(new Set(record.evidenceRefs.map(({ kind, id, url, title }) => canonicalJsonSha256({ kind, id, url, title })))).sort(compareDeterministically))
+  }));
+  records.sort((left, right) => left.pullRequestNumber - right.pullRequestNumber || compareDeterministically(left.identitySha256, right.identitySha256));
+  return {
+    repository,
+    pullRequests: selection,
+    scopeSha256: scopeDigest(repository, selection),
+    ledgerStatus,
+    records
+  };
+}
+function compareReleaseReport(current, baseline) {
+  if ("issue" in baseline)
+    return unverified(current, baseline.issue);
+  const before = baseline.repository;
+  if (before.repository !== current.repository || before.scopeSha256 !== scopeDigest(before.repository, before.pullRequests))
+    return unverified(current, "baseline_invalid");
+  const prior = new Set(before.pullRequests);
+  const selected = new Set(current.pullRequests);
+  const addedPullRequests = current.pullRequests.filter((number) => !prior.has(number));
+  const removedPullRequests = before.pullRequests.filter((number) => !selected.has(number));
+  const common = new Set(current.pullRequests.filter((number) => prior.has(number)));
+  const scopeChange = before.scopeSha256 !== current.scopeSha256;
+  const scope = {
+    currentScopeSha256: current.scopeSha256,
+    baselineScopeSha256: before.scopeSha256,
+    addedPullRequests,
+    removedPullRequests
+  };
+  if (current.ledgerStatus !== "valid" || before.ledgerStatus !== "valid")
+    return {
+      ...scope,
+      status: "unverified",
+      reason: "ledger_unavailable",
+      unverifiedPullRequests: [...common],
+      approvalChanges: []
+    };
+  const approvalChanges = compareApprovals(before, current, common);
+  return {
+    ...scope,
+    status: scopeChange ? "scope_changed" : approvalChanges.length > 0 ? "changed" : "unchanged",
+    unverifiedPullRequests: [],
+    approvalChanges
+  };
+}
+function unverified(current, reason) {
+  return {
+    status: "unverified",
+    reason,
+    currentScopeSha256: current.scopeSha256,
+    addedPullRequests: [],
+    removedPullRequests: [],
+    unverifiedPullRequests: current.pullRequests,
+    approvalChanges: []
+  };
+}
+function compareApprovals(before, current, common) {
+  const key = ({ pullRequestNumber, identitySha256 }) => `${pullRequestNumber}:${identitySha256}`;
+  const prior = new Map(before.records.filter(({ pullRequestNumber }) => common.has(pullRequestNumber)).map((record) => [key(record), record]));
+  const changes = /* @__PURE__ */ new Map();
+  function forPullRequest(pullRequestNumber) {
+    const existing = changes.get(pullRequestNumber);
+    if (existing !== void 0)
+      return existing;
+    const result = {
+      pullRequestNumber,
+      added: 0,
+      removed: 0,
+      recognitionChanged: 0,
+      evidenceChanged: 0
+    };
+    changes.set(pullRequestNumber, result);
+    return result;
+  }
+  for (const record of current.records) {
+    if (!common.has(record.pullRequestNumber))
+      continue;
+    const id = key(record);
+    const old = prior.get(id);
+    if (old === void 0) {
+      forPullRequest(record.pullRequestNumber).added += 1;
+      continue;
+    }
+    prior.delete(id);
+    if (record.recognitionSha256 !== old.recognitionSha256)
+      forPullRequest(record.pullRequestNumber).recognitionChanged += 1;
+    if (record.evidenceSha256 !== old.evidenceSha256)
+      forPullRequest(record.pullRequestNumber).evidenceChanged += 1;
+  }
+  for (const { pullRequestNumber } of prior.values())
+    forPullRequest(pullRequestNumber).removed += 1;
+  return [...changes.values()].sort((left, right) => left.pullRequestNumber - right.pullRequestNumber);
+}
+function scopeDigest(repository, pullRequests) {
+  return canonicalJsonSha256({ repository, pullRequests });
 }
 
 // packages/action/dist/summary.js
@@ -6293,7 +6462,7 @@ function parseAssessmentDraft(content, input, structuredOutput) {
   } catch {
     throw new OpenAiCompatibleProviderError("invalid_json", "OpenAI-compatible provider returned message content that was not JSON.");
   }
-  if (!isRecord9(draft)) {
+  if (!isRecord10(draft)) {
     throw new OpenAiCompatibleProviderError("invalid_json", "OpenAI-compatible provider draft must be a JSON object.");
   }
   const claimEvidenceRefIndexes = draft.claimEvidenceRefIndexes;
@@ -6305,7 +6474,7 @@ function parseAssessmentDraft(content, input, structuredOutput) {
     impactLevel: draft.impactLevel,
     evidenceSummary: draft.evidenceSummary,
     evidenceRefs: input.preparedEvidence.evidenceRefs,
-    claimEvidenceLinks: structuredOutput && isRecord9(claimEvidenceRefIndexes) ? CLAIM_EVIDENCE_FIELDS.map((field) => ({
+    claimEvidenceLinks: structuredOutput && isRecord10(claimEvidenceRefIndexes) ? CLAIM_EVIDENCE_FIELDS.map((field) => ({
       field,
       text: draft[field],
       evidenceRefIndexes: claimEvidenceRefIndexes[field]
@@ -6328,11 +6497,11 @@ function normalizeJsonObjectContent(content) {
   return fencedJsonMatch?.groups?.json?.trim() ?? trimmed;
 }
 function extractMessageContent(value) {
-  if (!isRecord9(value) || !Array.isArray(value.choices)) {
+  if (!isRecord10(value) || !Array.isArray(value.choices)) {
     throw new OpenAiCompatibleProviderError("invalid_response", "OpenAI-compatible provider response must include choices.");
   }
   const first = value.choices[0];
-  if (!isRecord9(first) || !isRecord9(first.message)) {
+  if (!isRecord10(first) || !isRecord10(first.message)) {
     throw new OpenAiCompatibleProviderError("invalid_response", "OpenAI-compatible provider response must include a message.");
   }
   const content = first.message.content;
@@ -6340,7 +6509,7 @@ function extractMessageContent(value) {
     return content;
   }
   if (Array.isArray(content)) {
-    const text = content.map((part) => isRecord9(part) && typeof part.text === "string" ? part.text : "").join("").trim();
+    const text = content.map((part) => isRecord10(part) && typeof part.text === "string" ? part.text : "").join("").trim();
     if (text.length > 0) {
       return text;
     }
@@ -6439,7 +6608,7 @@ function optionalEnumOption(value, allowed, name) {
   }
   return value;
 }
-function isRecord9(value) {
+function isRecord10(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -6637,7 +6806,9 @@ async function writeGitHubOutputs(outputPath, summary, summaryJsonPath) {
       "release-pending-pr-count": summary.releasePendingPullRequests.length,
       "release-unknown-pr-count": summary.releaseUnknownPullRequests.length,
       "release-approved-record-count": summary.releaseApprovedRecords,
-      ...summary.releaseNotesPath === void 0 ? {} : { "release-notes-path": summary.releaseNotesPath }
+      ...summary.releaseNotesPath === void 0 ? {} : { "release-notes-path": summary.releaseNotesPath },
+      ...summary.releaseSnapshotPath === void 0 ? {} : { "release-snapshot-path": summary.releaseSnapshotPath },
+      ...summary.releaseComparison === void 0 ? {} : { "release-comparison-status": summary.releaseComparison.status }
     });
   }
   const lines = Object.entries(outputs).map(([name, value]) => encodeGitHubOutput(name, String(value)));
@@ -6692,6 +6863,15 @@ async function writeGitHubStepSummary(summaryPath, summary, releaseNotes) {
   }
   if (summary.mode === "release-report") {
     rows.push(["Release ledger", summary.ledgerStatus], ["Included PRs", String(summary.releaseIncludedPullRequests.length)], ["Pending PRs", String(summary.releasePendingPullRequests.length)], ["Unknown PRs", String(summary.releaseUnknownPullRequests.length)], ["Approved records", String(summary.releaseApprovedRecords)]);
+    if (summary.releaseComparison !== void 0) {
+      const comparison = summary.releaseComparison;
+      rows.push(["Baseline comparison", comparison.status], [
+        "Added or removed PRs",
+        `${comparison.addedPullRequests.length} added, ${comparison.removedPullRequests.length} removed`
+      ], ["PRs with approval changes", String(comparison.approvalChanges.length)], ["Unverified comparison PRs", String(comparison.unverifiedPullRequests.length)]);
+      if (comparison.reason !== void 0)
+        rows.push(["Comparison reason", comparison.reason]);
+    }
   }
   if (summary.mode === "dry-run" && summary.skippedReason !== void 0) {
     rows.push(["Skipped reason", summary.skippedReason]);
@@ -6754,14 +6934,35 @@ async function runActionReleaseReport(env, io) {
   const pullRequests = await readSingleRepositoryScope(workspace, repository, env.INPUT_RELEASE_SCOPE_PATH);
   const summaryPath = await resolveReportOutput(env, workspace, "INPUT_SUMMARY_PATH", ".json");
   const notesPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_NOTES_PATH", ".md");
-  const report = await readReleaseAcknowledgments(workspace, repository, pullRequests);
+  const snapshotPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_SNAPSHOT_PATH", ".json");
+  const baselinePath = resolveBaselinePath(workspace, env.INPUT_RELEASE_BASELINE_PATH);
+  const policy = readEnvInput(env.INPUT_RELEASE_BASELINE_POLICY) ?? "report";
+  if (policy !== "report" && policy !== "require-comparable")
+    throw new ActionUsageError("release-baseline-policy must be report or require-comparable.");
+  if (policy === "require-comparable" && baselinePath === void 0)
+    throw new ActionUsageError("require-comparable needs a release-baseline-path.");
+  const overlapsOutput = (path, outputs) => outputs.some((output) => output !== void 0 && (isPathInside(path, output) || isPathInside(output, path)));
+  if (snapshotPath !== void 0 && overlapsOutput(snapshotPath, [summaryPath, notesPath]) || baselinePath !== void 0 && overlapsOutput(baselinePath, [summaryPath, notesPath, snapshotPath]))
+    throw new ActionUsageError("Release baseline and report artifacts must use separate file paths.");
+  const needsSnapshot = snapshotPath !== void 0 || baselinePath !== void 0;
+  const report = await readReleaseAcknowledgments(workspace, repository, pullRequests, needsSnapshot);
+  const current = needsSnapshot ? buildReleaseReportRepository(repository, pullRequests, report.status, report.status === "valid" ? report.selectedRecords : []) : void 0;
+  const comparison = current !== void 0 && baselinePath !== void 0 ? compareReleaseReport(current, await readBaseline(workspace, baselinePath, repository)) : void 0;
+  const blocked = policy === "require-comparable" && comparison?.status !== "changed" && comparison?.status !== "unchanged";
+  const snapshot = current !== void 0 && snapshotPath !== void 0 ? renderPrettyJson({ schemaVersion: RELEASE_REPORT_SCHEMA, repositories: [current] }) : void 0;
+  if (snapshot !== void 0 && Buffer.byteLength(snapshot) > MAX_RELEASE_REPORT_BYTES)
+    throw new ActionUsageError("Release snapshot exceeds its 32 MiB limit.");
   const markdown = report.status === "valid" ? report.markdown : void 0;
+  if (snapshot !== void 0 && snapshotPath !== void 0) {
+    await mkdir5(dirname5(snapshotPath), { recursive: true });
+    await writeFile4(snapshotPath, snapshot, { encoding: "utf8", flag: "wx", mode: 384 });
+  }
   if (markdown !== void 0 && notesPath !== void 0) {
     await mkdir5(dirname5(notesPath), { recursive: true });
     await writeFile4(notesPath, markdown, { encoding: "utf8", flag: "wx", mode: 384 });
   }
   const summary = {
-    ok: report.status === "valid",
+    ok: report.status === "valid" && !blocked,
     mode: "release-report",
     inputSource: "release_scope",
     draftCount: 0,
@@ -6775,18 +6976,55 @@ async function runActionReleaseReport(env, io) {
     releasePendingPullRequests: report.status === "valid" ? report.pending : [],
     releaseUnknownPullRequests: report.status === "valid" ? [] : pullRequests,
     releaseApprovedRecords: report.status === "valid" ? report.recordCount : 0,
-    ...report.status === "valid" && notesPath !== void 0 ? { releaseNotesPath: notesPath } : {}
+    ...report.status === "valid" && notesPath !== void 0 ? { releaseNotesPath: notesPath } : {},
+    ...snapshotPath === void 0 ? {} : { releaseSnapshotPath: snapshotPath },
+    ...comparison === void 0 ? {} : { releaseComparison: comparison }
   };
   await writeActionSummaryJson(summaryPath, summary);
   await writeGitHubOutputs(env.GITHUB_OUTPUT, summary, summaryPath);
   await writeGitHubStepSummary(env.GITHUB_STEP_SUMMARY, summary, markdown);
   io.stdout(`${JSON.stringify(summary, null, 2)}
 `);
-  if (report.status === "valid")
-    return 0;
-  io.stderr(`The canonical contribution ledger is ${report.status}. Release recognition could not be verified.
+  if (report.status !== "valid") {
+    io.stderr(`The canonical contribution ledger is ${report.status}. Release recognition could not be verified.
 `);
-  return 4;
+    return 4;
+  }
+  if (blocked) {
+    io.stderr("The current release selection could not be verified against the required baseline.\n");
+    return 6;
+  }
+  return 0;
+}
+function resolveBaselinePath(workspace, value) {
+  const input = readEnvInput(value);
+  if (input === void 0)
+    return void 0;
+  const name = "INPUT_RELEASE_BASELINE_PATH";
+  if (isAbsolute6(input) || !input.toLowerCase().endsWith(".json") || !isPortablePath(input))
+    throw new ActionUsageError(`${name} must be a workspace-relative JSON file.`);
+  const path = resolve3(workspace, input);
+  if (isPathInside(join7(workspace, ".git"), path))
+    throw new ActionUsageError(`${name} must stay outside Git metadata.`);
+  if (!isPathInside(workspace, path))
+    throw new ActionUsageError(`${name} must stay inside GITHUB_WORKSPACE.`);
+  return path;
+}
+async function readBaseline(workspace, path, repository) {
+  let value;
+  try {
+    await checkActionWorkspaceFile(workspace, path, "INPUT_RELEASE_BASELINE_PATH");
+    value = await readActionJsonFile(path, MAX_RELEASE_REPORT_BYTES);
+  } catch (error) {
+    if (error instanceof ActionUsageError)
+      throw error;
+    return { issue: error instanceof SyntaxError ? "baseline_invalid" : "baseline_unavailable" };
+  }
+  const baseline = parseReleaseReportSnapshot(value);
+  if (baseline === void 0)
+    return { issue: "baseline_invalid" };
+  const match = baseline.repositories.find((entry) => entry.repository === repository);
+  return match === void 0 ? { issue: "repository_not_reported" } : { repository: match };
 }
 async function readSingleRepositoryScope(workspace, repository, value) {
   const name = "INPUT_RELEASE_SCOPE_PATH";
@@ -6839,7 +7077,7 @@ async function resolveReportOutput(env, workspace, name, extension) {
   }
   throw new ActionUsageError(`${name} must name a new ${extension} file.`);
 }
-async function readReleaseAcknowledgments(workspace, repository, pullRequests) {
+async function readReleaseAcknowledgments(workspace, repository, pullRequests, includeSnapshot) {
   try {
     const path = join7(workspace, CONTRIBUTIONS_JSONL_PATH);
     await checkActionWorkspaceFile(workspace, path, "Canonical contribution ledger");
@@ -6852,7 +7090,8 @@ async function readReleaseAcknowledgments(workspace, repository, pullRequests) {
       included: pullRequests.filter((number) => credited.has(number)),
       pending: pullRequests.filter((number) => !credited.has(number)),
       recordCount: records.length,
-      markdown: renderReleaseNotesMarkdown(document)
+      markdown: renderReleaseNotesMarkdown(document),
+      selectedRecords: includeSnapshot ? selectReleaseReportRecords(ledger.records, repository, pullRequests) : []
     };
   } catch (error) {
     if (error instanceof RendererValidationError)
@@ -7428,7 +7667,7 @@ function selectInputSource(input) {
   throw new ActionUsageError("The action skeleton requires GITHUB_EVENT_PATH or INPUT_GITHUB_FIXTURE.");
 }
 function parseFixtureApprovalStatus(value) {
-  if (!isRecord10(value) || value.maintainerApprovalStatus === void 0) {
+  if (!isRecord11(value) || value.maintainerApprovalStatus === void 0) {
     return void 0;
   }
   if (typeof value.maintainerApprovalStatus !== "string" || !isApprovalStatus(value.maintainerApprovalStatus)) {
@@ -7445,7 +7684,7 @@ function applyFixtureApproval(draft, status) {
     maintainerApprovalStatus: status
   };
 }
-function isRecord10(value) {
+function isRecord11(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function assignOptional6(target, key, value) {

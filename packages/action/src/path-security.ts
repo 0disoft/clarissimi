@@ -8,7 +8,10 @@ import { ActionUsageError } from "./errors.js";
 
 export async function resolveActionSummaryPath(
   env: NodeJS.ProcessEnv,
-  inputName: "INPUT_SUMMARY_PATH" | "INPUT_RELEASE_NOTES_PATH" = "INPUT_SUMMARY_PATH",
+  inputName:
+    | "INPUT_SUMMARY_PATH"
+    | "INPUT_RELEASE_NOTES_PATH"
+    | "INPUT_RELEASE_SNAPSHOT_PATH" = "INPUT_SUMMARY_PATH",
 ): Promise<string | undefined> {
   const inputPath = readEnvInput(env[inputName]);
   if (inputPath === undefined) {

@@ -139,10 +139,29 @@ test("a confirmed release scope works in the Action without passing the local de
     ),
     0,
   );
+  assert.equal(
+    await runCli(
+      [
+        "release-notes-aggregate",
+        "--confirmed",
+        "confirmed/confirmed.json",
+        "--out-dir",
+        "baseline",
+      ],
+      io,
+    ),
+    0,
+  );
   await rm(join(root, "confirmed/confirmed.json"));
-  const result = await run({ ...env, INPUT_RELEASE_SCOPE_PATH: "confirmed/scope-001.json" });
+  const result = await run({
+    ...env,
+    INPUT_RELEASE_SCOPE_PATH: "confirmed/scope-001.json",
+    INPUT_RELEASE_BASELINE_PATH: "baseline/report.json",
+    INPUT_RELEASE_BASELINE_POLICY: "require-comparable",
+  });
   assert.equal(result.code, 0);
   assert.deepEqual(JSON.parse(result.stdout).releaseIncludedPullRequests, [42]);
+  assert.equal(JSON.parse(result.stdout).releaseComparison.status, "unchanged");
   assert.match(
     await readFile(join(root, "artifacts/thanks.md"), "utf8"),
     /Helped validate the parser/,
@@ -189,6 +208,166 @@ test("the shared scope parser keeps date-based CLI selection and Action reposito
   const multiple = await run(env);
   assert.equal(multiple.code, 1);
   assert.match(multiple.stderr, /exactly one repository/);
+});
+
+test("baseline comparison uses account identity and reports recognition and evidence changes on overlapping PRs", async (t) => {
+  const { root, ledger, env } = await checkout(t);
+  const original = [
+    record(42, "11", "author", "sample/core"),
+    record(42, "22", "removed", "sample/core"),
+    record(44, "44", "old-scope", "sample/core"),
+  ];
+  original[0].evidenceRefs.push({
+    kind: "issue",
+    id: "ISSUE-5",
+    url: "https://github.com/sample/core/issues/5",
+  });
+  const saveLedger = (records) =>
+    writeFile(ledger, records.map((row) => JSON.stringify(row)).join("\n"));
+  await saveLedger(original);
+  const seeded = await run({ ...env, INPUT_RELEASE_SNAPSHOT_PATH: "artifacts/snapshot.json" });
+  assert.equal(seeded.code, 0);
+  const snapshotPath = JSON.parse(seeded.stdout).releaseSnapshotPath;
+  const snapshot = await readFile(snapshotPath, "utf8");
+  assert.match(snapshot, /clarissimi.release-recognition-report\/v1/);
+  assert.doesNotMatch(snapshot, /Helped validate|ISSUE-5|author|old-scope/);
+
+  const options = (suffix, policy = "require-comparable") => ({
+    ...env,
+    INPUT_RELEASE_BASELINE_PATH: "artifacts/snapshot.json",
+    INPUT_RELEASE_BASELINE_POLICY: policy,
+    INPUT_SUMMARY_PATH: `artifacts/summary-${suffix}.json`,
+    INPUT_RELEASE_NOTES_PATH: `artifacts/notes-${suffix}.md`,
+  });
+  const renamed = structuredClone(original);
+  renamed[0].contributor = {
+    platform: "github",
+    id: "11",
+    login: "renamed",
+    profileUrl: "https://github.com/renamed",
+  };
+  renamed[0].evidenceRefs.reverse();
+  renamed.push(record(99, "99", "unrelated", "sample/core"));
+  await saveLedger(renamed);
+  const same = await run(options("same"));
+  assert.equal(same.code, 0);
+  assert.equal(JSON.parse(same.stdout).releaseComparison.status, "unchanged");
+
+  renamed[0].publicRecognitionText = "Expanded the parser regression checks.";
+  renamed[0].evidenceRefs[0].id = "ISSUE-6";
+  renamed[0].evidenceRefs[0].url = "https://github.com/sample/core/issues/6";
+  renamed[1] = record(42, "55", "added", "sample/core");
+  await saveLedger(renamed);
+  const updated = await run(options("updated"));
+  assert.equal(updated.code, 0);
+  const changed = JSON.parse(updated.stdout).releaseComparison;
+  assert.equal(changed.status, "changed");
+  assert.equal(changed.currentScopeSha256, changed.baselineScopeSha256);
+  assert.deepEqual(changed.approvalChanges, [
+    {
+      pullRequestNumber: 42,
+      added: 1,
+      removed: 1,
+      recognitionChanged: 1,
+      evidenceChanged: 1,
+    },
+  ]);
+
+  const newScope = scopeDocument("..");
+  newScope.repositories[0].pullRequests = [45, 42];
+  await writeFile(join(root, env.INPUT_RELEASE_SCOPE_PATH), JSON.stringify(newScope));
+  const reportOnly = await run(options("different-report", "report"));
+  assert.equal(reportOnly.code, 0);
+  const required = await run(options("different-required"));
+  assert.equal(required.code, 6);
+  const different = JSON.parse(required.stdout).releaseComparison;
+  assert.equal(different.status, "scope_changed");
+  assert.deepEqual(different.addedPullRequests, [45]);
+  assert.deepEqual(different.removedPullRequests, [44]);
+  assert.deepEqual(different.approvalChanges, changed.approvalChanges);
+  assert.equal(different.unverifiedPullRequests.length, 0);
+  assert.equal(JSON.parse(required.stdout).ok, false);
+  assert.match(
+    await readFile(env.GITHUB_OUTPUT, "utf8"),
+    /^release-comparison-status=scope_changed$/m,
+  );
+  assert.match(
+    await readFile(env.GITHUB_STEP_SUMMARY, "utf8"),
+    /\| Baseline comparison \| scope_changed \|/,
+  );
+  assert.equal(await readFile(snapshotPath, "utf8"), snapshot);
+});
+
+test("baseline comparison keeps unverifiable data distinct from approval removals and rejects unsafe paths", async (t) => {
+  const { root, ledger, env } = await checkout(t);
+  await writeFile(ledger, "");
+  const fields = {
+    ...env,
+    INPUT_SUMMARY_PATH: "",
+    INPUT_RELEASE_NOTES_PATH: "",
+    INPUT_RELEASE_BASELINE_PATH: "baseline.json",
+  };
+  const missing = await run(fields);
+  assert.equal(missing.code, 0);
+  assert.equal(JSON.parse(missing.stdout).releaseComparison.reason, "baseline_unavailable");
+  const strict = { ...fields, INPUT_RELEASE_BASELINE_POLICY: "require-comparable" };
+  assert.equal((await run(strict)).code, 6);
+  assert.equal((await run({ ...strict, INPUT_RELEASE_BASELINE_PATH: "" })).code, 1);
+  assert.equal((await run({ ...fields, INPUT_RELEASE_BASELINE_PATH: "../baseline.json" })).code, 1);
+  assert.equal((await run({ ...fields, INPUT_RELEASE_SNAPSHOT_PATH: "baseline.json" })).code, 1);
+  assert.equal(
+    (
+      await run({
+        ...fields,
+        INPUT_RELEASE_SNAPSHOT_PATH: "same.json",
+        INPUT_SUMMARY_PATH: "same.json",
+      })
+    ).code,
+    1,
+  );
+  assert.equal(
+    (
+      await run({
+        ...fields,
+        INPUT_RELEASE_SNAPSHOT_PATH: "collision.json",
+        INPUT_RELEASE_NOTES_PATH: "collision.json/notes.md",
+      })
+    ).code,
+    1,
+  );
+  await assert.rejects(readFile(join(root, "collision.json")), { code: "ENOENT" });
+  const file = join(root, "baseline.json");
+  await writeFile(file, "{PRIVATE_REPORT_TEXT}");
+  const invalid = await run(strict);
+  assert.equal(invalid.code, 6);
+  assert.equal(JSON.parse(invalid.stdout).releaseComparison.reason, "baseline_invalid");
+  assert.doesNotMatch(invalid.stdout + invalid.stderr, /PRIVATE_REPORT_TEXT/);
+  const alias = join(root, "alias.json");
+  await link(file, alias);
+  assert.equal((await run({ ...fields, INPUT_RELEASE_BASELINE_PATH: "alias.json" })).code, 1);
+  await rm(alias);
+  await rm(file);
+
+  const unknownLedger = await run({
+    ...fields,
+    INPUT_RELEASE_BASELINE_PATH: "",
+    INPUT_RELEASE_SNAPSHOT_PATH: "baseline.json",
+    GITHUB_WORKSPACE: root,
+  });
+  assert.equal(unknownLedger.code, 0);
+  const baseline = JSON.parse(await readFile(file, "utf8"));
+  const tampered = structuredClone(baseline);
+  tampered.repositories[0].scopeSha256 = "f".repeat(64);
+  await writeFile(file, JSON.stringify(tampered));
+  assert.equal(JSON.parse((await run(strict)).stdout).releaseComparison.reason, "baseline_invalid");
+  await writeFile(file, JSON.stringify(baseline));
+  await rm(ledger);
+  const currentUnknown = await run(strict);
+  assert.equal(currentUnknown.code, 4);
+  const comparison = JSON.parse(currentUnknown.stdout).releaseComparison;
+  assert.equal(comparison.reason, "ledger_unavailable");
+  assert.deepEqual(comparison.unverifiedPullRequests, [42, 44]);
+  assert.deepEqual(comparison.approvalChanges, []);
 });
 
 async function run(env) {

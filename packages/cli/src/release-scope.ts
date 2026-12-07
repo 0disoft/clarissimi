@@ -1,4 +1,5 @@
-import { stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 
 import { DRAFTS_DIR_PATH, RENDERED_OUTPUT_PATHS } from "@clarissimi/renderers";
@@ -14,11 +15,42 @@ import {
   type CliIo,
 } from "./io.js";
 import { pathKey } from "./paths.js";
+import { assertRegularFile } from "./progress-files.js";
+
+const MAX_SCOPE_INPUT_BYTES = 256 * 1024;
 
 export interface ReleaseRepository {
   readonly root: string;
   readonly repository: string;
   readonly pullRequests: readonly number[];
+}
+
+export async function readBoundedReleaseJson(path: string, label: string) {
+  try {
+    if (!(await assertRegularFile(path, MAX_SCOPE_INPUT_BYTES))) throw new Error();
+    const file = await open(
+      path,
+      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0),
+    );
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || info.nlink > 1 || info.size > MAX_SCOPE_INPUT_BYTES) throw new Error();
+      const chunks: Buffer[] = [];
+      for await (const chunk of file.createReadStream({
+        autoClose: false,
+        end: MAX_SCOPE_INPUT_BYTES,
+      }))
+        chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      if (bytes.length !== info.size) throw new Error();
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      return { bytes, value: parseJsonText(text, path) };
+    } finally {
+      await file.close();
+    }
+  } catch {
+    throw new CliUsageError(`${label} must be a readable regular JSON file of at most 256 KiB.`);
+  }
 }
 
 export async function readReleaseScope(args: ParsedArgs, io: CliIo, requirePullRequests: boolean) {

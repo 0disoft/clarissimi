@@ -528,6 +528,28 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     ],
   },
   {
+    name: "release-notes-aggregate",
+    description: "Combine confirmed PR scopes into Markdown and a JSON release report.",
+    usage:
+      "clarissimi release-notes-aggregate --confirmed <confirmed.json> [--confirmed <confirmed.json> ...] --out-dir <new-directory> [--json]",
+    flags: [
+      {
+        name: "confirmed",
+        description:
+          "Read a confirmation manifest and verify its scope parts. Repeat for multiple manifests.",
+        valueLabel: "path",
+        repeatable: true,
+      },
+      {
+        name: "out-dir",
+        description: "Create report.json and notes.md in a new directory.",
+        valueLabel: "path",
+      },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
     name: "workspace-status",
     description:
       "Check local ledgers, derived outputs, and draft inboxes across selected repositories.",

@@ -60,26 +60,35 @@ export async function writeReleaseScopeParts(
   index: object,
 ) {
   const indexPath = join(directory, indexFile);
+  await writeNewReleaseDirectory(
+    directory,
+    [
+      ...parts.map(({ file, scope }) => ({
+        path: join(directory, file),
+        value: renderPrettyJson(scope),
+      })),
+      { path: indexPath, value: renderPrettyJson(index) },
+    ],
+    indexPath,
+  );
+  return indexPath;
+}
+
+export async function writeNewReleaseDirectory(
+  directory: string,
+  entries: readonly { readonly path: string; readonly value: string }[],
+  commitPoint: string,
+) {
   await mkdir(directory, { mode: 0o700 });
   try {
-    await writeTextFilesAtomically(
-      [
-        ...parts.map(({ file, scope }) => ({
-          path: join(directory, file),
-          value: renderPrettyJson(scope),
-        })),
-        { path: indexPath, value: renderPrettyJson(index) },
-      ],
-      indexPath,
-    );
+    await writeTextFilesAtomically(entries, commitPoint);
   } catch (error) {
     await rmdir(directory).catch(() => undefined);
     throw error;
   }
-  return indexPath;
 }
 
-async function requireNewDirectory(path: string) {
+export async function requireNewDirectory(path: string) {
   try {
     await lstat(path);
   } catch (error) {

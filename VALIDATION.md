@@ -1,5 +1,37 @@
 # Validation
 
+## 2026-12-07 v1.14.0 aggregate release reports and CI baselines
+
+The aggregate CLI fixture read two scope parts totaling 26 PRs, combined those with an overlapping
+confirmation, and reported 27 unique selected PRs in the first checkout. It kept confirmed
+coverage gaps, a missing ledger, and a duplicate-identity ledger visible while still rendering
+approved acknowledgments from the valid checkout. Modified and hard-linked parts, conflicting
+checkout mappings, and existing output paths were rejected.
+
+Action comparison fixtures covered unchanged approvals after a login rename, reordered evidence,
+and an unrelated ledger addition. Changes to wording, evidence and approval membership were
+counted on shared PRs. Added and removed PRs were reported separately. Missing or invalid
+baselines and ledgers produced unverified findings. Required comparison rejected a changed or
+unverifiable scope, and safe path checks rejected occupied and overlapping artifacts.
+
+An offline comparison with the v1.13.0 build found byte-identical output and stdout for four
+date/PR-scoped Markdown/JSON CLI executions. Three bundled Action comparisons with valid,
+missing, and invalid ledgers matched the previous outputs, summaries, artifacts, and exit codes.
+The candidate aggregated a confirmation written by v1.13.0. The bundled Action accepted the
+result under the required policy and wrote a matching snapshot.
+
+Final Ubuntu WSL `check` passed 1,203 tests with zero failures and one skip for unavailable
+PowerShell. Windows `check` passed 1,202 tests with zero failures and four POSIX permission
+skips. All 26 Windows release tests passed after the final baseline path hardening. Installed
+CLI package verification passed on both platforms. Lint, format, docs, smoke, migration
+compatibility, and Action bundle freshness passed. The final WSL release readiness run also
+passed workflow lint and secret scanning.
+
+The product specification, ADR 0068, and package ownership describe the additive report
+contract. CLI and Action contracts cover the new command and optional baseline, snapshot, and
+policy inputs. Database, dependencies, workflow runners, and repository hygiene configuration
+remain at their prior versions. Hosted workflows, macOS, and publication were outside this run.
+
 ## 2026-12-07 v1.13.0 resumable tag collection
 
 Tag collection now checks comparison pages in order and runs up to three independent association

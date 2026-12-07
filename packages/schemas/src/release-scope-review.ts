@@ -51,8 +51,8 @@ export function parseReleaseScopeReview(value: unknown) {
     !isRecord(value.comparison)
   )
     return undefined;
-  const base = parseTag(value.base);
-  const head = parseTag(value.head);
+  const base = parseReleaseReviewTag(value.base);
+  const head = parseReleaseReviewTag(value.head);
   const { total, inspected, coverage } = value.comparison;
   if (
     base === undefined ||
@@ -161,7 +161,7 @@ function matchesSuggestedParts(value: unknown, matched: ReadonlySet<number>): bo
   return true;
 }
 
-function parseTag(value: unknown) {
+export function parseReleaseReviewTag(value: unknown) {
   if (
     !isRecord(value) ||
     typeof value.tag !== "string" ||

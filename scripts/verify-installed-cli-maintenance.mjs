@@ -373,6 +373,18 @@ async function verifyInstalledScopeConfirmation({
     join(cwd, "confirmed-thanks.json"),
   ]);
   assert.equal(confirmedNotes.included, 2);
+  const aggregate = await invoke("release-notes-aggregate", [
+    "--confirmed",
+    confirmed.confirmationPath,
+    "--out-dir",
+    join(cwd, "aggregate-release-report"),
+  ]);
+  assert.equal(aggregate.status, "complete");
+  assert.equal(aggregate.included, 2);
+  const report = JSON.parse(await readFile(aggregate.reportPath, "utf8"));
+  assert.equal(report.schemaVersion, "clarissimi.release-recognition-report/v1");
+  assert.deepEqual(report.repositories[0].pullRequests, [42]);
+  assert.match(await readFile(aggregate.notesPath, "utf8"), /Coverage: \*\*complete\*\*/);
 }
 
 async function verifyProposalAndWorkspace(invoke, cwd, ledgerPath, ledger) {

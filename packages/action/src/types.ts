@@ -1,6 +1,7 @@
 import type { ConfigMarkdownSummary, ContributionAssessment } from "@clarissimi/schemas";
 import type { LiveGitHubClient } from "@clarissimi/github";
 import type { ContributionDraftProvider } from "@clarissimi/providers";
+import type { ReleaseReportComparison } from "@clarissimi/renderers";
 import type { ProposalPullRequestClient } from "./pull-request.js";
 import type { SourceCommentMode, SourcePullRequestCommentClient } from "./source-comment.js";
 import type { ActionReviewGateSummary } from "./review-gate.js";
@@ -149,6 +150,8 @@ export interface ActionReleaseReportSummary {
   readonly releaseUnknownPullRequests: readonly number[];
   readonly releaseApprovedRecords: number;
   readonly releaseNotesPath?: string;
+  readonly releaseSnapshotPath?: string;
+  readonly releaseComparison?: ReleaseReportComparison;
 }
 
 export type SanitizedContributionAssessment = Omit<ContributionAssessment, "evidenceRefs"> & {

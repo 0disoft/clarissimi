@@ -5,10 +5,21 @@ import {
   CONTRIBUTIONS_JSONL_PATH,
   IndexedContributionLedger,
   RendererValidationError,
+  buildReleaseReportRepository,
   buildScopedReleaseNotesDocument,
+  compareReleaseReport,
+  renderPrettyJson,
   renderReleaseNotesMarkdown,
+  selectReleaseReportRecords,
+  type ReleaseReportBaseline,
 } from "@clarissimi/renderers";
-import { isGitHubRepository, parseReleaseScope } from "@clarissimi/schemas";
+import {
+  MAX_RELEASE_REPORT_BYTES,
+  RELEASE_REPORT_SCHEMA,
+  isGitHubRepository,
+  parseReleaseReportSnapshot,
+  parseReleaseScope,
+} from "@clarissimi/schemas";
 
 import { readEnvInput } from "./environment.js";
 import { ActionUsageError } from "./errors.js";
@@ -44,14 +55,72 @@ export async function runActionReleaseReport(
   );
   const summaryPath = await resolveReportOutput(env, workspace, "INPUT_SUMMARY_PATH", ".json");
   const notesPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_NOTES_PATH", ".md");
-  const report = await readReleaseAcknowledgments(workspace, repository, pullRequests);
+  const snapshotPath = await resolveReportOutput(
+    env,
+    workspace,
+    "INPUT_RELEASE_SNAPSHOT_PATH",
+    ".json",
+  );
+  const baselinePath = resolveBaselinePath(workspace, env.INPUT_RELEASE_BASELINE_PATH);
+  const policy = readEnvInput(env.INPUT_RELEASE_BASELINE_POLICY) ?? "report";
+  if (policy !== "report" && policy !== "require-comparable")
+    throw new ActionUsageError("release-baseline-policy must be report or require-comparable.");
+  if (policy === "require-comparable" && baselinePath === undefined)
+    throw new ActionUsageError("require-comparable needs a release-baseline-path.");
+  const overlapsOutput = (path: string, outputs: readonly (string | undefined)[]) =>
+    outputs.some(
+      (output) =>
+        output !== undefined && (isPathInside(path, output) || isPathInside(output, path)),
+    );
+  if (
+    (snapshotPath !== undefined && overlapsOutput(snapshotPath, [summaryPath, notesPath])) ||
+    (baselinePath !== undefined &&
+      overlapsOutput(baselinePath, [summaryPath, notesPath, snapshotPath]))
+  )
+    throw new ActionUsageError(
+      "Release baseline and report artifacts must use separate file paths.",
+    );
+
+  const needsSnapshot = snapshotPath !== undefined || baselinePath !== undefined;
+  const report = await readReleaseAcknowledgments(
+    workspace,
+    repository,
+    pullRequests,
+    needsSnapshot,
+  );
+  const current = needsSnapshot
+    ? buildReleaseReportRepository(
+        repository,
+        pullRequests,
+        report.status,
+        report.status === "valid" ? report.selectedRecords : [],
+      )
+    : undefined;
+  const comparison =
+    current !== undefined && baselinePath !== undefined
+      ? compareReleaseReport(current, await readBaseline(workspace, baselinePath, repository))
+      : undefined;
+  const blocked =
+    policy === "require-comparable" &&
+    comparison?.status !== "changed" &&
+    comparison?.status !== "unchanged";
+  const snapshot =
+    current !== undefined && snapshotPath !== undefined
+      ? renderPrettyJson({ schemaVersion: RELEASE_REPORT_SCHEMA, repositories: [current] })
+      : undefined;
+  if (snapshot !== undefined && Buffer.byteLength(snapshot) > MAX_RELEASE_REPORT_BYTES)
+    throw new ActionUsageError("Release snapshot exceeds its 32 MiB limit.");
   const markdown = report.status === "valid" ? report.markdown : undefined;
+  if (snapshot !== undefined && snapshotPath !== undefined) {
+    await mkdir(dirname(snapshotPath), { recursive: true });
+    await writeFile(snapshotPath, snapshot, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  }
   if (markdown !== undefined && notesPath !== undefined) {
     await mkdir(dirname(notesPath), { recursive: true });
     await writeFile(notesPath, markdown, { encoding: "utf8", flag: "wx", mode: 0o600 });
   }
   const summary: ActionReleaseReportSummary = {
-    ok: report.status === "valid",
+    ok: report.status === "valid" && !blocked,
     mode: "release-report",
     inputSource: "release_scope",
     draftCount: 0,
@@ -68,16 +137,59 @@ export async function runActionReleaseReport(
     ...(report.status === "valid" && notesPath !== undefined
       ? { releaseNotesPath: notesPath }
       : {}),
+    ...(snapshotPath === undefined ? {} : { releaseSnapshotPath: snapshotPath }),
+    ...(comparison === undefined ? {} : { releaseComparison: comparison }),
   };
   await writeActionSummaryJson(summaryPath, summary);
   await writeGitHubOutputs(env.GITHUB_OUTPUT, summary, summaryPath);
   await writeGitHubStepSummary(env.GITHUB_STEP_SUMMARY, summary, markdown);
   io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
-  if (report.status === "valid") return 0;
-  io.stderr(
-    `The canonical contribution ledger is ${report.status}. Release recognition could not be verified.\n`,
-  );
-  return 4;
+  if (report.status !== "valid") {
+    io.stderr(
+      `The canonical contribution ledger is ${report.status}. Release recognition could not be verified.\n`,
+    );
+    return 4;
+  }
+  if (blocked) {
+    io.stderr(
+      "The current release selection could not be verified against the required baseline.\n",
+    );
+    return 6;
+  }
+  return 0;
+}
+
+function resolveBaselinePath(workspace: string, value: string | undefined) {
+  const input = readEnvInput(value);
+  if (input === undefined) return undefined;
+  const name = "INPUT_RELEASE_BASELINE_PATH";
+  if (isAbsolute(input) || !input.toLowerCase().endsWith(".json") || !isPortablePath(input))
+    throw new ActionUsageError(`${name} must be a workspace-relative JSON file.`);
+  const path = resolve(workspace, input);
+  if (isPathInside(join(workspace, ".git"), path))
+    throw new ActionUsageError(`${name} must stay outside Git metadata.`);
+  if (!isPathInside(workspace, path))
+    throw new ActionUsageError(`${name} must stay inside GITHUB_WORKSPACE.`);
+  return path;
+}
+
+async function readBaseline(
+  workspace: string,
+  path: string,
+  repository: string,
+): Promise<ReleaseReportBaseline> {
+  let value: unknown;
+  try {
+    await checkActionWorkspaceFile(workspace, path, "INPUT_RELEASE_BASELINE_PATH");
+    value = await readActionJsonFile(path, MAX_RELEASE_REPORT_BYTES);
+  } catch (error) {
+    if (error instanceof ActionUsageError) throw error;
+    return { issue: error instanceof SyntaxError ? "baseline_invalid" : "baseline_unavailable" };
+  }
+  const baseline = parseReleaseReportSnapshot(value);
+  if (baseline === undefined) return { issue: "baseline_invalid" };
+  const match = baseline.repositories.find((entry) => entry.repository === repository);
+  return match === undefined ? { issue: "repository_not_reported" } : { repository: match };
 }
 
 async function readSingleRepositoryScope(
@@ -128,7 +240,7 @@ async function readSingleRepositoryScope(
 async function resolveReportOutput(
   env: NodeJS.ProcessEnv,
   workspace: string,
-  name: "INPUT_SUMMARY_PATH" | "INPUT_RELEASE_NOTES_PATH",
+  name: "INPUT_SUMMARY_PATH" | "INPUT_RELEASE_NOTES_PATH" | "INPUT_RELEASE_SNAPSHOT_PATH",
   extension: string,
 ) {
   const input = readEnvInput(env[name]);
@@ -159,6 +271,7 @@ async function readReleaseAcknowledgments(
   workspace: string,
   repository: string,
   pullRequests: readonly number[],
+  includeSnapshot: boolean,
 ) {
   try {
     const path = join(workspace, CONTRIBUTIONS_JSONL_PATH);
@@ -173,6 +286,9 @@ async function readReleaseAcknowledgments(
       pending: pullRequests.filter((number) => !credited.has(number)),
       recordCount: records.length,
       markdown: renderReleaseNotesMarkdown(document),
+      selectedRecords: includeSnapshot
+        ? selectReleaseReportRecords(ledger.records, repository, pullRequests)
+        : [],
     } as const;
   } catch (error) {
     if (error instanceof RendererValidationError) return { status: "invalid" } as const;

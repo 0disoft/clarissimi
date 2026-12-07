@@ -151,6 +151,21 @@ and each scope part's canonical JSON SHA-256. Status is `partial` if any observe
 unresolved or the comparison was incomplete. If there are no selected PRs, only the manifest
 is written. Pass the generated scope parts to existing commands.
 
+`release-notes-aggregate --confirmed <confirmed.json> [--confirmed <confirmed.json> ...]
+--out-dir <new-directory>` combines up to 25 confirmation manifests and at most 1,000 distinct
+repository/PR selections. Each manifest and adjacent scope part is a regular UTF-8 JSON file
+of at most 256 KiB. The CLI verifies each part's canonical hash and repository/PR selection and
+rejects conflicting checkout mappings. Relative paths resolve from each scope part. Use local
+confirmations and checkouts you trust.
+
+The command reads each selected repository ledger once and saves `notes.md` and `report.json`
+under a new directory with an existing parent. `report.json` uses
+`clarissimi.release-recognition-report/v1` and includes confirmation coverage, repository ledger
+status, per-PR approval digests, and acknowledgment groups. The report is limited to 32 MiB.
+An unavailable ledger produces unknown recognition for its selected PRs and does not discard
+other repositories' results. Unresolved or uninspected commits leave coverage partial. A verified
+empty selection remains reportable. An invalid manifest or altered part fails before writing.
+
 `release-plan --scope <path> [--out <plan.json>]` reads the canonical ledger and draft inbox for
 each checkout, and observes both inputs and the ledger writer lock. It uses the candidate-only GitHub
 read budget and never calls a recognition provider while planning. It reports the observed PR

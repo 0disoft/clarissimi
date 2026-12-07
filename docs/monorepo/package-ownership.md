@@ -103,6 +103,9 @@ Core supplies the canonical JSON hash also used by draft approval.
 ADR 0068 places release scope, inventory, planning, and staging in the CLI. The release flow reuses
 GitHub candidate discovery. Renderers provide the existing ledger key lookup and release notes
 projection over approved records.
+It also places confirmation and baseline schema validation in `packages/schemas`, scoped
+approval digests and comparison in `packages/renderers`, aggregate checkout I/O in the CLI,
+and single-checkout snapshot I/O and policy enforcement in the Action.
 
 | Distribution                  | Status    | Owns                                                                                | Must Not Own                                                               |
 | ----------------------------- | --------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |

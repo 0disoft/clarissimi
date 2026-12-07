@@ -27,6 +27,9 @@
 - `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`
 - `release-scope-path`: workspace-relative v1 scope JSON for `release-report`
 - `release-notes-path`: optional new workspace-relative Markdown target for `release-report`
+- `release-snapshot-path`: optional new workspace-relative JSON snapshot for `release-report`
+- `release-baseline-path`: optional workspace-relative release recognition report JSON for `release-report`
+- `release-baseline-policy`: `report` (default) or `require-comparable` with a baseline path
 - `gate-mode`: `advisory` or `required`, default `advisory`; used only by `gate`
 - `draft-path`: approved `.clarissimi/drafts/*.json` path required by `promote-draft`
 - `allow-legacy-approval`: `true` or `false`, default `false`; only permits an older approved
@@ -121,6 +124,10 @@ inapplicable; the approved draft file is the only assessment input. The independ
 Only `release-report` emits `release-ledger-status`, `release-included-pr-count`,
 `release-pending-pr-count`, `release-unknown-pr-count`, and `release-approved-record-count`.
 It also emits `release-notes-path` when it writes the optional acknowledgment artifact.
+It emits `release-snapshot-path` for a written snapshot and `release-comparison-status` for an
+attempted baseline comparison. The comparison status is `unchanged`, `changed`,
+`scope_changed`, or `unverified`. The JSON run summary includes `releaseComparison` with
+scope digests, PR differences, unverified PRs, and approval change counts by PR.
 
 The proposal fields are populated after successful `propose`, `stage-draft`, and `promote-draft`
 runs. Dry-run leaves proposal fields empty.

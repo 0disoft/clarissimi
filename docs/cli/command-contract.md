@@ -93,6 +93,22 @@ paths and case-insensitively distinct GitHub repository names. Supply 1 to 25 re
 with `path`, `repository`, and up to 25 unique positive integer PRs across the scope. `release-plan`
 and `release-notes --scope-prs` require `pullRequests` for each repository.
 Date-based `release-notes` accepts entries without PR lists.
+
+`release-scope --repo <owner/name> --from-tag <tag> --to-tag <tag> --out-dir <new-directory>`
+compares an older tag with a newer descendant tag. `--checkout <path>` selects the local checkout
+recorded in generated scopes and defaults to the current directory. GitHub access uses
+`GITHUB_TOKEN` or `GH_TOKEN` and runs without a token where public API access and rate limits allow.
+Private reads need Contents and Pull requests read access. The command compares pinned commit
+SHAs over at most four pages of 25 commits, follows at most four annotated tag objects per tag,
+and reads one association page per observed commit. The 21st association is a sentinel for the
+20-item reporting limit. Each request uses the existing timeout and response-size bounds.
+
+The command creates a new directory under an existing parent. `review.json` records the tag SHAs,
+observed coverage, per-commit results, and suggested scope files. Only a unique, merged same-repo
+association with its merge commit in the observed range contributes a suggestion. Review missing,
+ambiguous, truncated, or out-of-range associations before using the scopes. A limited comparison
+can still produce draft scopes from the observed commits. If there are no suggestions, only the
+review report is created. A GitHub read failure stops the command before creating the directory.
 Relative paths resolve from the scope file's directory.
 
 `release-plan --scope <path> [--out <plan.json>]` reads the canonical ledger and draft inbox for

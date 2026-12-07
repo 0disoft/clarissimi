@@ -107,6 +107,36 @@ Detailed outputs and failure behavior are defined in `docs/github-action/action-
 implemented propose-mode sequencing is recorded in
 `docs/github-action/propose-implementation-plan.md`.
 
+## Release Acknowledgments Report
+
+Use `release-report` on a trusted checkout that contains a reviewed v1 release scope and its
+approved contribution ledger. The scope must reference this checkout and repository. The step
+summary shows included, pending, and unknown PR counts plus approved acknowledgments. Pending
+means the PR has no approved ledger record. A missing or invalid ledger fails the report.
+
+```yaml
+permissions:
+  contents: read
+steps:
+  - uses: actions/checkout@v7
+  - name: Verify release recognition
+    id: recognition
+    uses: ./
+    with:
+      mode: release-report
+      release-scope-path: release-review/scope-001.json
+      release-notes-path: artifacts/thanks.md
+      summary-path: artifacts/release-report.json
+  - uses: actions/upload-artifact@v6
+    with:
+      name: release-acknowledgments
+      path: ${{ steps.recognition.outputs.release-notes-path }}
+```
+
+This example uses the local Clarissimi Action checkout. In a consuming repository, use a
+Clarissimi ref that includes `release-report`. Markdown and JSON artifact paths are optional.
+For large Markdown results, use the artifact to read the full text.
+
 ## Pre-Merge Decision Gate
 
 The `v1.8.0` gate reads the pull request event, bounded issue comments, and current repository

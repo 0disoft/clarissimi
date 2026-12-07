@@ -70,6 +70,11 @@ the exact PRs in a release scope, with an optional merge-date window.
 Opt-in release staging progress can resume the same selection after interruption and verify
 already staged drafts without asking the provider to create them again.
 
+Maintainers may draft a PR scope for a GitHub release by comparing two tags. The draft identifies
+commits that need manual attribution and divides suggested PRs into existing scope files for
+review. A read-only Action mode reports approved acknowledgments for one explicitly selected
+scope in the checked-out repository.
+
 ## Evidence Inputs
 
 Clarissimi may collect public repository evidence such as:

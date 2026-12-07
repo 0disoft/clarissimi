@@ -1,22 +1,13 @@
+import {
+  MAX_RELEASE_SCOPE_PRS,
+  isGitHubRepository,
+  isPullRequestSelection,
+} from "@clarissimi/schemas";
+
 import { CliUsageError, getStringFlag, type ParsedArgs } from "./args.js";
 
-const REPOSITORY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
-export const MAX_LIVE_PULL_REQUESTS = 25;
-
-export function isGitHubRepository(value: unknown): value is string {
-  return typeof value === "string" && REPOSITORY_PATTERN.test(value);
-}
-
-export function isPullRequestSelection(values: readonly unknown[]): values is readonly number[] {
-  return (
-    values.length > 0 &&
-    values.length <= MAX_LIVE_PULL_REQUESTS &&
-    values.every(
-      (value) => typeof value === "number" && Number.isSafeInteger(value) && value > 0,
-    ) &&
-    new Set(values).size === values.length
-  );
-}
+export const MAX_LIVE_PULL_REQUESTS = MAX_RELEASE_SCOPE_PRS;
+export { isGitHubRepository, isPullRequestSelection };
 
 export function selectPullRequests(args: ParsedArgs): { repository: string; numbers: number[] } {
   if (args.flags.has("fixture") || args.flags.has("github-fixture"))

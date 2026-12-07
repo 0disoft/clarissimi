@@ -1,5 +1,36 @@
 # Validation
 
+## 2026-12-07 v1.11.0 tag-based release scopes and read-only Action reports
+
+Release scope fixtures resolved lightweight and annotated tags, pinned compare requests to commit
+SHAs, and identified unmatched, ambiguous, truncated, and out-of-range PR associations. A fixture
+with 26 suggested PRs produced two existing v1 scope files that the CLI read directly. The
+100-commit limit returned an explicit coverage status, and malformed or diverged comparisons
+failed before writing. An unauthenticated live comparison of the public Clarissimi tags
+`v1.0.0` and `v1.0.1` inspected all 13 commits and reported each for manual review.
+
+The Action and CLI rendered identical PR-scoped Markdown from the same scope and ledger. The
+Action emitted scoped counts and optional artifacts, reported pending and unknown PRs, failed
+closed for a missing or invalid ledger, and rejected mismatched checkouts and linked or occupied
+paths. The bundled mode ran locally without network or provider credentials. An offline dry-run
+of the published `v1.8.0` Action matched the candidate stdout byte for byte.
+
+The installed standalone CLI passed package verification. Its date-based Markdown and JSON v1,
+release plan v1, and one-off assessment v1 matched CLI `1.8.1`. Both CLIs resumed each other's
+`recognition-progress/v1` journals without rewriting them or making a network call.
+
+Windows `check` passed type checking and 1,186 of 1,190 tests with zero failures. The four POSIX
+permission cases skipped on Windows passed in an Ubuntu WSL run of 25 focused tests. Lint,
+format, docs, smoke, migration compatibility, and whitespace checks passed. WSL release readiness
+also passed the Action manifest and docs contracts, bundle freshness, workflow lint, and secret
+scan. Hosted Action CI, macOS, and live private repository reads were outside this verification.
+
+The product specification, ADR 0068, and CLI and Action contracts describe the new command and
+the explicitly selected report mode. The Action metadata and bundle add report inputs and outputs.
+Existing modes and scope, ledger, and progress formats retain their prior contracts. DB,
+dependencies, runner settings, and repository hygiene policy are unchanged. Publication was
+outside this run.
+
 ## 2026-12-07 v1.10.0 release staging reads and resume
 
 In the mixed author and reviewer fixture for one PR, release staging used six GitHub GETs instead

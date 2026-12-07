@@ -1322,7 +1322,7 @@ test("release readiness accepts the Action inputs and outputs document contract"
 test("release readiness rejects Action inputs and outputs document drift", () => {
   const text = createActionInputsOutputsDocumentText()
     .replace(
-      "- `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, or `promote-draft`, default `propose`",
+      "- `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`",
       "- `mode`: `dry-run`",
     )
     .replace(
@@ -1360,7 +1360,7 @@ test("release readiness rejects Action inputs and outputs document drift", () =>
     .replace("raw-evidence exclusion rules as action outputs.", "summary rules.");
 
   assert.deepEqual(validateActionInputsOutputsDocumentContract(text), [
-    "docs/github-action/inputs-and-outputs.md must include - `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, or `promote-draft`, default `propose`.",
+    "docs/github-action/inputs-and-outputs.md must include - `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`.",
     "docs/github-action/inputs-and-outputs.md must include Provider API keys and GitHub tokens are not plain inputs..",
     "docs/github-action/inputs-and-outputs.md must include reads `GITHUB_TOKEN` in `gate`, `propose`, `commit`,.",
     "docs/github-action/inputs-and-outputs.md must include `config-path` is explicit-only; the Action does not automatically discover repository config files..",
@@ -2141,7 +2141,7 @@ test("release readiness rejects Action manifest input default drift and secret i
 test("release readiness rejects Action manifest env and command drift", () => {
   const text = createActionManifestText()
     .replace(
-      "CLARISSIMI_PROVIDER_TOKEN: ${{ env.CLARISSIMI_PROVIDER_TOKEN }}",
+      "CLARISSIMI_PROVIDER_TOKEN: ${{ inputs.mode != 'release-report' && env.CLARISSIMI_PROVIDER_TOKEN || '' }}",
       "CLARISSIMI_PROVIDER_TOKEN: ${{ inputs.provider-token }}",
     )
     .replace(
@@ -2150,7 +2150,7 @@ test("release readiness rejects Action manifest env and command drift", () => {
     );
 
   assert.deepEqual(validateActionManifestContract(text), [
-    "action.yml must include env mapping CLARISSIMI_PROVIDER_TOKEN: ${{ env.CLARISSIMI_PROVIDER_TOKEN }}.",
+    "action.yml must include env mapping CLARISSIMI_PROVIDER_TOKEN: ${{ inputs.mode != 'release-report' && env.CLARISSIMI_PROVIDER_TOKEN || '' }}.",
     'action.yml must run node "$GITHUB_ACTION_PATH/action-dist/index.js".',
     'action.yml must not run node "$GITHUB_ACTION_PATH/packages/action/dist/bin/clarissimi-action.js".',
   ]);
@@ -3321,7 +3321,9 @@ function createDisasterRecoveryDocumentText() {
 
 function createActionInputsOutputsDocumentText() {
   return [
-    "- `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, or `promote-draft`, default `propose`",
+    "- `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`",
+    "- `release-scope-path`: workspace-relative v1 scope JSON for `release-report`",
+    "- `release-notes-path`: optional new workspace-relative Markdown target for `release-report`",
     "- `gate-mode`: `advisory` or `required`, default `advisory`; used only by `gate`",
     "- `draft-path`: approved `.clarissimi/drafts/*.json` path required by `promote-draft`",
     "- `allow-legacy-approval`: `true` or `false`, default `false`; only permits an older approved",
@@ -3374,6 +3376,7 @@ function createActionInputsOutputsDocumentText() {
     "- `gate-passed`",
     "- `gate-decision`",
     "- `gate-reason`",
+    "Only `release-report` emits `release-ledger-status`, `release-included-pr-count`,",
     "",
     "Outputs must not include raw provider output, raw diff text, raw issue text, tokens, private keys,",
     "raw pull request bodies, raw patch excerpts, or sensitive security details.",
@@ -3387,7 +3390,7 @@ function createActionContractDocumentText() {
   return [
     "The Action supports dry-run summaries, public recognition proposals, direct commits, and draft inbox proposals.",
     "",
-    "- `INPUT_MODE`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, or `promote-draft`, default `propose`",
+    "- `INPUT_MODE`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`",
     "- `INPUT_GATE_MODE`: `advisory` or `required`, default `advisory`; used only by `gate`",
     "- `INPUT_DRAFT_PATH`: approved `.clarissimi/drafts/*.json` path required by `promote-draft`",
     "- `INPUT_ALLOW_LEGACY_APPROVAL`: `true` or `false`, default `false`; permits only a missing",
@@ -3419,6 +3422,7 @@ function createActionContractDocumentText() {
     "`comment-mode` is explicit and does not load from repository config.",
     "Invalid summary paths fail before provider calls or write-mode mutation.",
     "`gate` is an opt-in pre-merge mode governed by ADR 0057.",
+    "`release-report` is an explicit read-only mode governed by ADR 0068.",
     "Human-readable text may follow the marker; the JSON marker remains the validated source of truth.",
     "",
     "Fixture-first `propose` succeeds only when the fixture explicitly carries an approved or",
@@ -3486,6 +3490,7 @@ function createActionPermissionsDocumentText() {
     "| `promote-draft` | `write` | `write` | `read` | Recognition proposal branch only | Yes |",
     "| `commit` | `write` | `read` | `read` | Current branch | No |",
     "| `gate` | `read` | `read` | `read` | No | No |",
+    "| `release-report` | `read` | `none` | `none` | No | No |",
     "",
     "Any permission not listed in a workflow should remain unset, which GitHub treats as `none` when",
     "the workflow uses an explicit `permissions` block.",
@@ -3780,6 +3785,10 @@ function createActionManifestText() {
     "    required: false",
     "  summary-path:",
     "    required: false",
+    "  release-scope-path:",
+    "    required: false",
+    "  release-notes-path:",
+    "    required: false",
     "  provider:",
     "    required: false",
     "  provider-model:",
@@ -3841,6 +3850,18 @@ function createActionManifestText() {
     "    value: ${{ steps.clarissimi.outputs.gate-decision }}",
     "  gate-reason:",
     "    value: ${{ steps.clarissimi.outputs.gate-reason }}",
+    "  release-ledger-status:",
+    "    value: ${{ steps.clarissimi.outputs.release-ledger-status }}",
+    "  release-included-pr-count:",
+    "    value: ${{ steps.clarissimi.outputs.release-included-pr-count }}",
+    "  release-pending-pr-count:",
+    "    value: ${{ steps.clarissimi.outputs.release-pending-pr-count }}",
+    "  release-unknown-pr-count:",
+    "    value: ${{ steps.clarissimi.outputs.release-unknown-pr-count }}",
+    "  release-approved-record-count:",
+    "    value: ${{ steps.clarissimi.outputs.release-approved-record-count }}",
+    "  release-notes-path:",
+    "    value: ${{ steps.clarissimi.outputs.release-notes-path }}",
     "runs:",
     "  using: composite",
     "  steps:",
@@ -3861,12 +3882,14 @@ function createActionManifestText() {
     "        INPUT_REMOTE_NAME: ${{ inputs.remote-name }}",
     "        INPUT_STAGING_DIR: ${{ inputs.staging-dir }}",
     "        INPUT_SUMMARY_PATH: ${{ inputs.summary-path }}",
+    "        INPUT_RELEASE_SCOPE_PATH: ${{ inputs.release-scope-path }}",
+    "        INPUT_RELEASE_NOTES_PATH: ${{ inputs.release-notes-path }}",
     "        INPUT_PROVIDER: ${{ inputs.provider }}",
     "        INPUT_PROVIDER_MODEL: ${{ inputs.provider-model }}",
     "        INPUT_PROVIDER_ENDPOINT: ${{ inputs.provider-endpoint }}",
     "        INPUT_PROVIDER_ENDPOINT_TRUST: ${{ inputs.provider-endpoint-trust }}",
     "        INPUT_PROVIDER_THINKING: ${{ inputs.provider-thinking }}",
-    "        CLARISSIMI_PROVIDER_TOKEN: ${{ env.CLARISSIMI_PROVIDER_TOKEN }}",
+    "        CLARISSIMI_PROVIDER_TOKEN: ${{ inputs.mode != 'release-report' && env.CLARISSIMI_PROVIDER_TOKEN || '' }}",
     "      run: |",
     '        node "$GITHUB_ACTION_PATH/action-dist/index.js"',
   ].join("\n");

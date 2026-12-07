@@ -8,7 +8,7 @@ branding:
 
 inputs:
   mode:
-    description: Action mode. Use gate for a pre-merge maintainer decision check, dry-run for summaries, propose for already approved assessments, commit for an explicit direct commit, stage-draft for draft review PRs, or promote-draft for an approved draft file.
+    description: Action mode. Use release-report for read-only release acknowledgments, gate for a pre-merge maintainer decision check, dry-run for summaries, propose for already approved assessments, commit for an explicit direct commit, stage-draft for draft review PRs, or promote-draft for an approved draft file.
     required: false
     default: propose
   gate-mode:
@@ -54,6 +54,12 @@ inputs:
     required: false
   summary-path:
     description: Optional workspace-relative path for a sanitized JSON run summary artifact.
+    required: false
+  release-scope-path:
+    description: Workspace-relative v1 PR scope JSON required by release-report.
+    required: false
+  release-notes-path:
+    description: Optional new workspace-relative Markdown file for release-report acknowledgments.
     required: false
   provider:
     description: Draft provider id. Omit to use config-path provider or the runner fake default; use openai-compatible for an explicit live provider.
@@ -147,6 +153,24 @@ outputs:
   gate-reason:
     description: Bounded review gate result reason.
     value: ${{ steps.clarissimi.outputs.gate-reason }}
+  release-ledger-status:
+    description: Canonical ledger status in release-report mode.
+    value: ${{ steps.clarissimi.outputs.release-ledger-status }}
+  release-included-pr-count:
+    description: Selected PRs with at least one approved ledger record.
+    value: ${{ steps.clarissimi.outputs.release-included-pr-count }}
+  release-pending-pr-count:
+    description: Selected PRs without an approved record in a valid ledger.
+    value: ${{ steps.clarissimi.outputs.release-pending-pr-count }}
+  release-unknown-pr-count:
+    description: Selected PRs that could not be checked against the ledger.
+    value: ${{ steps.clarissimi.outputs.release-unknown-pr-count }}
+  release-approved-record-count:
+    description: Approved records included in release-report acknowledgments.
+    value: ${{ steps.clarissimi.outputs.release-approved-record-count }}
+  release-notes-path:
+    description: Absolute path to the optional release-report Markdown artifact.
+    value: ${{ steps.clarissimi.outputs.release-notes-path }}
 
 runs:
   using: composite
@@ -170,12 +194,14 @@ runs:
         INPUT_REMOTE_NAME: ${{ inputs.remote-name }}
         INPUT_STAGING_DIR: ${{ inputs.staging-dir }}
         INPUT_SUMMARY_PATH: ${{ inputs.summary-path }}
+        INPUT_RELEASE_SCOPE_PATH: ${{ inputs.release-scope-path }}
+        INPUT_RELEASE_NOTES_PATH: ${{ inputs.release-notes-path }}
         INPUT_PROVIDER: ${{ inputs.provider }}
         INPUT_PROVIDER_MODEL: ${{ inputs.provider-model }}
         INPUT_PROVIDER_ENDPOINT: ${{ inputs.provider-endpoint }}
         INPUT_PROVIDER_ENDPOINT_TRUST: ${{ inputs.provider-endpoint-trust }}
         INPUT_PROVIDER_THINKING: ${{ inputs.provider-thinking }}
-        CLARISSIMI_PROVIDER_TOKEN: ${{ env.CLARISSIMI_PROVIDER_TOKEN }}
+        CLARISSIMI_PROVIDER_TOKEN: ${{ inputs.mode != 'release-report' && env.CLARISSIMI_PROVIDER_TOKEN || '' }}
       run: |
         set -euo pipefail
         node "$GITHUB_ACTION_PATH/action-dist/index.js"

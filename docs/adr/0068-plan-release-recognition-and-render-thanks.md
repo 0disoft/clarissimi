@@ -48,6 +48,24 @@ Before writing a saved draft that is still absent, it rechecks the selected acco
 eligibility. An unknown provider result requires explicit retry. The existing
 `clarissimi.recognition-progress/v1` format continues to serve `recognize`.
 
+## Tag-based scopes and CI reports
+
+The CLI's `release-scope` command takes a GitHub repository, two tags, and an explicit new output
+directory. It resolves exact lightweight and annotated tag refs to immutable commit SHAs,
+compares up to 100 commits over four pages, and checks up to 20 PR associations per commit.
+The older tag must be an ancestor of the newer one. Associations are queried sequentially.
+Only an unambiguous, merged PR in the selected repository with a merge commit in the observed
+range becomes a suggestion. The review report records unmatched or ambiguous commits and
+comparison or association limits. Suggested scopes use `clarissimi.release-scope/v1` in parts of
+at most 25 PRs. Maintainers review these lists before using them for planning or acknowledgments.
+
+Opt-in Action mode `release-report` reads one v1 scope and the canonical approved ledger inside the
+workflow repository checkout. It reports scoped PRs with approved records, PRs awaiting
+recognition, and unknown PRs if the ledger is missing or unusable. An unusable ledger fails the
+check; pending PRs are informational. The same PR-scoped renderer as the CLI produces the
+acknowledgments. Only runner summaries and explicitly named report artifacts may be written.
+The mode requires no GitHub API or provider calls, and does not load repository config code.
+
 ## Ownership and compatibility
 
 The CLI owns local scope, planning, and staging orchestration. GitHub owns bounded candidate

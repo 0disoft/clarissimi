@@ -3,8 +3,11 @@ import { open } from "node:fs/promises";
 
 const MAX_ACTION_JSON_BYTES = 32 * 1024 * 1024;
 
-export async function readActionJsonFile(path: string): Promise<unknown> {
-  const text = await readBoundedJsonText(path);
+export async function readActionJsonFile(
+  path: string,
+  maxBytes = MAX_ACTION_JSON_BYTES,
+): Promise<unknown> {
+  const text = await readActionInputText(path, maxBytes);
   try {
     return JSON.parse(text.replace(/^\uFEFF/, "")) as unknown;
   } catch (error) {
@@ -16,12 +19,19 @@ export async function readActionJsonFile(path: string): Promise<unknown> {
   }
 }
 
-async function readBoundedJsonText(path: string): Promise<string> {
+export async function readActionInputText(
+  path: string,
+  maxBytes = MAX_ACTION_JSON_BYTES,
+): Promise<string> {
   const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.size > MAX_ACTION_JSON_BYTES) {
-      throw new Error("Action JSON input must be a regular file of at most 32 MiB.");
+    if (!info.isFile() || info.size > maxBytes) {
+      throw new Error(
+        maxBytes === MAX_ACTION_JSON_BYTES
+          ? "Action JSON input must be a regular file of at most 32 MiB."
+          : `Action input must be a regular file of at most ${maxBytes / 1024} KiB.`,
+      );
     }
 
     // Read at most the checked size plus one byte so growth cannot bypass the bound.

@@ -394,6 +394,33 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     ],
   },
   {
+    name: "release-scope",
+    description: "Draft release PR scopes by comparing two GitHub tags.",
+    usage:
+      "clarissimi release-scope --repo <owner/name> --from-tag <tag> --to-tag <tag> --out-dir <new-directory> [--checkout <path>] [--json]",
+    flags: [
+      {
+        name: "repo",
+        description: "GitHub repository containing both tags.",
+        valueLabel: "owner/name",
+      },
+      { name: "from-tag", description: "The older release tag, excluded.", valueLabel: "tag" },
+      { name: "to-tag", description: "The newer release tag, included.", valueLabel: "tag" },
+      {
+        name: "out-dir",
+        description: "Create draft scope files and a review report in a new directory.",
+        valueLabel: "path",
+      },
+      {
+        name: "checkout",
+        description: "Local checkout for the generated scope, default current directory.",
+        valueLabel: "path",
+      },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
     name: "release-plan",
     description:
       "Check recognition for selected PRs across local repositories or stage selected drafts.",

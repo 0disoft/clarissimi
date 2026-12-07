@@ -12,6 +12,7 @@ export const ACTION_MODES = [
   "stage-draft",
   "promote-draft",
   "gate",
+  "release-report",
 ] as const;
 
 export type ActionMode = (typeof ACTION_MODES)[number];
@@ -20,7 +21,11 @@ export function isActionMode(value: string): value is ActionMode {
   return (ACTION_MODES as readonly string[]).includes(value);
 }
 
-export type ActionInputSource = "github_event_path" | "github_fixture" | "approved_draft";
+export type ActionInputSource =
+  | "github_event_path"
+  | "github_fixture"
+  | "approved_draft"
+  | "release_scope";
 
 export interface ActionDryRunInput {
   readonly mode?: ActionMode | string;
@@ -125,7 +130,26 @@ export type ActionRunSummary =
   | ActionDryRunSummary
   | ActionProposeSummary
   | ActionCommitSummary
-  | ActionReviewGateSummary;
+  | ActionReviewGateSummary
+  | ActionReleaseReportSummary;
+
+export interface ActionReleaseReportSummary {
+  readonly ok: boolean;
+  readonly mode: "release-report";
+  readonly inputSource: "release_scope";
+  readonly draftCount: 0;
+  readonly proposedEntryCount: 0;
+  readonly skippedEntryCount: 0;
+  readonly approvalStatus: null;
+  readonly redactionMatchCount: 0;
+  readonly publicOutputsRendered: boolean;
+  readonly ledgerStatus: "valid" | "missing" | "invalid" | "unreadable";
+  readonly releaseIncludedPullRequests: readonly number[];
+  readonly releasePendingPullRequests: readonly number[];
+  readonly releaseUnknownPullRequests: readonly number[];
+  readonly releaseApprovedRecords: number;
+  readonly releaseNotesPath?: string;
+}
 
 export type SanitizedContributionAssessment = Omit<ContributionAssessment, "evidenceRefs"> & {
   readonly evidenceRefs: readonly SanitizedEvidenceRef[];

@@ -62,6 +62,7 @@ import { sanitizeAssessmentForActionSummary } from "./summary.js";
 import { isPathInside, resolveActionSummaryPath } from "./path-security.js";
 import { resolveActionProvider } from "./provider.js";
 import { readActionJsonFile } from "./json-input.js";
+import { runActionReleaseReport } from "./release-report.js";
 import {
   writeActionSummaryJson,
   writeGitHubOutputs,
@@ -431,6 +432,7 @@ export async function runActionFromEnvironment(
     const githubFixturePath = readEnvInput(env.INPUT_GITHUB_FIXTURE);
     const modeInput = readEnvInput(env.INPUT_MODE);
     const explicitMode = modeInput === undefined ? undefined : normalizeActionMode(modeInput);
+    if (explicitMode === "release-report") return await runActionReleaseReport(env, io);
     const fallbackEventPath =
       githubFixturePath === undefined && explicitMode !== "promote-draft"
         ? readEnvInput(env.GITHUB_EVENT_PATH)

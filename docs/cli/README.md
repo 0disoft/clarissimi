@@ -112,6 +112,19 @@ match. If a token is stale, list candidates again and review the result before s
 
 ### Release recognition and acknowledgments
 
+Draft PR scopes from exact GitHub tags before planning a release.
+
+```sh
+clarissimi release-scope --repo owner/core --from-tag v1.0.0 --to-tag v1.1.0 --out-dir release-review
+clarissimi release-plan --scope release-review/scope-001.json --out recognition-plan.json
+```
+
+Read `release-review/review.json` before using the generated scopes. It shows which commits
+have ambiguous or missing PR associations and whether collection reached a limit. Edit the
+suggested PR lists after reviewing those commits. Each `scope-NNN.json` is a regular v1 scope
+with at most 25 PRs. Use `--checkout` if the local repository differs from the current directory.
+`--out-dir` must be new and its parent must exist.
+
 Create a scope JSON file with the local checkout and GitHub name for each repository. Relative
 paths start at the scope file. List merged PRs for planning or PR-scoped acknowledgments.
 Date-based acknowledgments also accept a scope with no PR lists.

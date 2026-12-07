@@ -8,6 +8,13 @@ import type {
   LiveGitHubReview,
   LiveGitHubIssue,
 } from "./live.js";
+import { isGitHubRepository } from "@clarissimi/schemas";
+import {
+  RELEASE_ASSOCIATION_LIMIT,
+  RELEASE_COMPARE_PAGE_SIZE,
+  isGitHubTagName,
+  type GitHubReleaseClient,
+} from "./release-range.js";
 
 const DEFAULT_GITHUB_API_URL = "https://api.github.com";
 const DEFAULT_PAGE_SIZE = 100;
@@ -48,7 +55,7 @@ export class GitHubApiClientError extends Error {
   }
 }
 
-export function createGitHubApiClient(options: GitHubApiClientOptions = {}): LiveGitHubClient {
+function createReadTransport(options: GitHubApiClientOptions) {
   const apiUrl = normalizeApiUrl(options.apiUrl);
   const fetchImpl = options.fetch ?? fetch;
   const timeoutMs = positiveIntegerOption(
@@ -84,6 +91,11 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
     }
   };
 
+  return { apiUrl, request };
+}
+
+export function createGitHubApiClient(options: GitHubApiClientOptions = {}): LiveGitHubClient {
+  const { apiUrl, request } = createReadTransport(options);
   return {
     async getPullRequest(input: LiveGitHubPullRequestLookup): Promise<LiveGitHubPullRequest> {
       const response = await request(
@@ -142,6 +154,103 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
       return parseIssue(response);
     },
   };
+}
+
+export function createGitHubReleaseClient(
+  options: GitHubApiClientOptions = {},
+): GitHubReleaseClient {
+  const { apiUrl, request } = createReadTransport(options);
+  const repoUrl = (repository: string) => {
+    if (!isGitHubRepository(repository))
+      throw new GitHubApiClientError("invalid_options", "Use a GitHub owner/name repository.");
+    return `${apiUrl}/repos/${repository}`;
+  };
+  return {
+    async resolveTag(repository, tag) {
+      if (!isGitHubTagName(tag))
+        throw new GitHubApiClientError("invalid_options", "Use an exact GitHub tag name.");
+      const repo = repoUrl(repository);
+      const encodedTag = tag.split("/").map(encodeURIComponent).join("/");
+      let response = await request(`${repo}/git/ref/tags/${encodedTag}`);
+      assertRecord(response, "tag reference");
+      if (response.ref !== `refs/tags/${tag}`)
+        throw releaseResponseError("GitHub did not return the exact requested tag ref.");
+      for (let depth = 0; depth <= 4; depth += 1) {
+        assertRecord(response.object, "tag target");
+        const sha = releaseCommitSha(response.object.sha);
+        if (response.object.type === "commit") return sha;
+        if (response.object.type !== "tag" || depth === 4)
+          throw releaseResponseError(
+            "GitHub tag must resolve to a commit within four tag objects.",
+          );
+        response = await request(`${repo}/git/tags/${sha}`);
+        assertRecord(response, "annotated tag");
+        if (response.sha !== sha)
+          throw releaseResponseError("GitHub did not return the requested annotated tag.");
+      }
+      throw releaseResponseError("GitHub tag did not resolve to a commit.");
+    },
+    async compareCommits(repository, base, head, page) {
+      positiveIntegerOption(page, "compare page");
+      const range = `${releaseCommitSha(base)}...${releaseCommitSha(head)}`;
+      const response = await request(
+        `${repoUrl(repository)}/compare/${range}?per_page=${RELEASE_COMPARE_PAGE_SIZE}&page=${page}`,
+      );
+      assertRecord(response, "commit comparison");
+      assertRecord(response.merge_base_commit, "merge base");
+      if (!Array.isArray(response.commits) || response.commits.length > RELEASE_COMPARE_PAGE_SIZE)
+        throw releaseResponseError("GitHub returned an invalid comparison page.");
+      return {
+        status: expectString(response.status, "status"),
+        mergeBase: releaseCommitSha(response.merge_base_commit.sha),
+        total: releaseCount(response.total_commits),
+        commits: response.commits.map((commit: unknown) => {
+          assertRecord(commit, "comparison commit");
+          return releaseCommitSha(commit.sha);
+        }),
+      };
+    },
+    async listAssociatedPullRequests(repository, commit) {
+      const response = await request(
+        `${repoUrl(repository)}/commits/${releaseCommitSha(commit)}/pulls?per_page=${RELEASE_ASSOCIATION_LIMIT + 1}&page=1`,
+      );
+      if (!Array.isArray(response))
+        throw releaseResponseError("GitHub commit associations must be an array.");
+      const truncated = response.length > RELEASE_ASSOCIATION_LIMIT;
+      const pulls = response.slice(0, RELEASE_ASSOCIATION_LIMIT).map((pull: unknown) => {
+        assertRecord(pull, "associated pull request");
+        assertRecord(pull.base, "associated pull request base");
+        assertRecord(pull.base.repo, "associated pull request base repository");
+        const repository = pull.base.repo.full_name;
+        const number = releaseCount(pull.number);
+        if (!isGitHubRepository(repository) || number === 0)
+          throw releaseResponseError("GitHub returned an invalid associated PR identity.");
+        const mergedAt = pull.merged_at === null ? null : expectString(pull.merged_at, "merged_at");
+        return {
+          number,
+          repository: repository.toLowerCase(),
+          mergeCommit: mergedAt === null ? null : releaseCommitSha(pull.merge_commit_sha),
+        };
+      });
+      return { pulls, truncated };
+    },
+  };
+}
+
+function releaseResponseError(message: string) {
+  return new GitHubApiClientError("unexpected_response", message);
+}
+
+function releaseCommitSha(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-f0-9]{40}$/.test(value))
+    throw releaseResponseError("GitHub returned an invalid commit or tag object SHA.");
+  return value;
+}
+
+function releaseCount(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+    throw releaseResponseError("GitHub returned an invalid comparison or association count.");
+  return value;
 }
 
 async function requestPaginatedArray(

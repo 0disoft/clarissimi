@@ -24,7 +24,9 @@
   and then `true`; `false` hides approved bot and AI-agent identities from derived displays only
 - `comment-mode`: `none` or `upsert`, default `none`; `upsert` creates or updates one managed status
   comment on the merged source pull request after a proposal succeeds
-- `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, or `promote-draft`, default `propose`
+- `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`
+- `release-scope-path`: workspace-relative v1 scope JSON for `release-report`
+- `release-notes-path`: optional new workspace-relative Markdown target for `release-report`
 - `gate-mode`: `advisory` or `required`, default `advisory`; used only by `gate`
 - `draft-path`: approved `.clarissimi/drafts/*.json` path required by `promote-draft`
 - `allow-legacy-approval`: `true` or `false`, default `false`; only permits an older approved
@@ -115,6 +117,10 @@ inapplicable; the approved draft file is the only assessment input. The independ
 - `gate-passed`
 - `gate-decision`
 - `gate-reason`
+
+Only `release-report` emits `release-ledger-status`, `release-included-pr-count`,
+`release-pending-pr-count`, `release-unknown-pr-count`, and `release-approved-record-count`.
+It also emits `release-notes-path` when it writes the optional acknowledgment artifact.
 
 The proposal fields are populated after successful `propose`, `stage-draft`, and `promote-draft`
 runs. Dry-run leaves proposal fields empty.

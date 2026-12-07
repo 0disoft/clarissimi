@@ -6,18 +6,23 @@
 ## Permission Principle
 
 Clarissimi should request the narrowest permissions required for the selected mode.
+
+A `release-report` job needs only `contents: read` to check out the repository. The report step
+reads the checked-out scope and ledger without a GitHub token, provider token, or GitHub write
+permissions. Run it against the trusted checkout containing the scope and approved ledger.
 Workflow examples must use explicit `permissions`. A workflow must not use `write-all`.
 
 ## Permission Matrix
 
-| Mode            | `contents` | `pull-requests` | `issues` | Writes repository files          | Opens pull request |
-| --------------- | ---------- | --------------- | -------- | -------------------------------- | ------------------ |
-| `dry-run`       | `read`     | `read`          | `read`   | No                               | No                 |
-| `propose`       | `write`    | `write`         | `read`   | Proposal branch only             | Yes                |
-| `stage-draft`   | `write`    | `write`         | `read`   | Draft proposal branch only       | Yes                |
-| `promote-draft` | `write`    | `write`         | `read`   | Recognition proposal branch only | Yes                |
-| `commit`        | `write`    | `read`          | `read`   | Current branch                   | No                 |
-| `gate`          | `read`     | `read`          | `read`   | No                               | No                 |
+| Mode             | `contents` | `pull-requests` | `issues` | Writes repository files          | Opens pull request |
+| ---------------- | ---------- | --------------- | -------- | -------------------------------- | ------------------ |
+| `dry-run`        | `read`     | `read`          | `read`   | No                               | No                 |
+| `propose`        | `write`    | `write`         | `read`   | Proposal branch only             | Yes                |
+| `stage-draft`    | `write`    | `write`         | `read`   | Draft proposal branch only       | Yes                |
+| `promote-draft`  | `write`    | `write`         | `read`   | Recognition proposal branch only | Yes                |
+| `commit`         | `write`    | `read`          | `read`   | Current branch                   | No                 |
+| `gate`           | `read`     | `read`          | `read`   | No                               | No                 |
+| `release-report` | `read`     | `none`          | `none`   | No                               | No                 |
 
 Any permission not listed in a workflow should remain unset, which GitHub treats as `none` when
 the workflow uses an explicit `permissions` block.

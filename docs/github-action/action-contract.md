@@ -30,7 +30,7 @@ inbox proposals. It accepts:
 - `GITHUB_EVENT_PATH`: GitHub event payload path
 - `INPUT_EVENT_PATH`: explicit event payload path override for tests and local runs
 - `INPUT_GITHUB_FIXTURE`: explicit GitHub merged pull request fixture path
-- `INPUT_MODE`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, or `promote-draft`, default `propose`
+- `INPUT_MODE`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`
 - `INPUT_GATE_MODE`: `advisory` or `required`, default `advisory`; used only by `gate`
 - `INPUT_DRAFT_PATH`: approved `.clarissimi/drafts/*.json` path required by `promote-draft`
 - `INPUT_ALLOW_LEGACY_APPROVAL`: `true` or `false`, default `false`; permits only a missing
@@ -152,6 +152,16 @@ request number, and current head SHA. Advisory mode reports a missing or invalid
 successfully. Required mode fails for missing, stale, malformed, untrusted, duplicate, or
 incompletely scanned decisions. Human-readable text may follow the marker; the JSON marker remains
 the validated source of truth. Gate mode performs no provider or repository mutation work.
+
+`release-report` is an explicit read-only mode governed by ADR 0068. It reads
+`INPUT_RELEASE_SCOPE_PATH` and the canonical ledger from `GITHUB_WORKSPACE`. The v1 scope must
+identify the workspace and `GITHUB_REPOSITORY`, and contain 1 to 25 distinct PRs. The mode reads
+at most 256 KiB of scope JSON and 32 MiB of ledger data. It uses no event, provider, repository
+config, Git commands, or GitHub API. The shared CLI renderer supplies the approved Markdown.
+Only report mode emits the `release-*` outputs. Its optional JSON and Markdown artifacts require
+new workspace-relative paths. A missing, invalid, or unreadable ledger marks every selected PR
+unknown, writes the diagnostic summary, and exits `4`. With a valid ledger, PRs without approved
+records are pending and do not fail the report. Invalid input exits `1`.
 
 Dry-run mode reads provider credentials only when `provider` is explicitly set to
 `openai-compatible`. The default provider is `fake`. The default Action mode is `propose`, which

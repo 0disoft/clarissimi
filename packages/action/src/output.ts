@@ -71,6 +71,19 @@ export async function writeGitHubOutputs(
     });
   }
 
+  if (summary.mode === "release-report") {
+    Object.assign(outputs, {
+      "release-ledger-status": summary.ledgerStatus,
+      "release-included-pr-count": summary.releaseIncludedPullRequests.length,
+      "release-pending-pr-count": summary.releasePendingPullRequests.length,
+      "release-unknown-pr-count": summary.releaseUnknownPullRequests.length,
+      "release-approved-record-count": summary.releaseApprovedRecords,
+      ...(summary.releaseNotesPath === undefined
+        ? {}
+        : { "release-notes-path": summary.releaseNotesPath }),
+    });
+  }
+
   const lines = Object.entries(outputs).map(([name, value]) =>
     encodeGitHubOutput(name, String(value)),
   );
@@ -100,12 +113,16 @@ export async function writeActionSummaryJson(
   }
 
   await mkdir(dirname(summaryJsonPath), { recursive: true });
-  await writeFile(summaryJsonPath, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
+  await writeFile(summaryJsonPath, `${JSON.stringify(summary, null, 2)}\n`, {
+    encoding: "utf8",
+    ...(summary.mode === "release-report" ? { flag: "wx", mode: 0o600 } : {}),
+  });
 }
 
 export async function writeGitHubStepSummary(
   summaryPath: string | undefined,
   summary: ActionRunSummary,
+  releaseNotes?: string,
 ): Promise<void> {
   if (summaryPath === undefined || summaryPath.trim().length === 0) {
     return;
@@ -159,6 +176,16 @@ export async function writeGitHubStepSummary(
     );
   }
 
+  if (summary.mode === "release-report") {
+    rows.push(
+      ["Release ledger", summary.ledgerStatus],
+      ["Included PRs", String(summary.releaseIncludedPullRequests.length)],
+      ["Pending PRs", String(summary.releasePendingPullRequests.length)],
+      ["Unknown PRs", String(summary.releaseUnknownPullRequests.length)],
+      ["Approved records", String(summary.releaseApprovedRecords)],
+    );
+  }
+
   if (summary.mode === "dry-run" && summary.skippedReason !== undefined) {
     rows.push(["Skipped reason", summary.skippedReason]);
   }
@@ -175,7 +202,13 @@ export async function writeGitHubStepSummary(
     "",
   ].join("\n");
 
-  await appendFile(summaryPath, markdown, "utf8");
+  const releaseSection =
+    releaseNotes === undefined
+      ? ""
+      : Buffer.byteLength(releaseNotes) + Buffer.byteLength(markdown) < 1024 * 1024
+        ? `\n${releaseNotes}\n`
+        : "\nAcknowledgments exceed the step summary size limit. Use the Markdown artifact to read them.\n";
+  await appendFile(summaryPath, markdown + releaseSection, "utf8");
 }
 
 const MAX_PROVIDER_FAILURE_ISSUES = 8;

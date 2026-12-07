@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 
 import { DRAFTS_DIR_PATH, RENDERED_OUTPUT_PATHS } from "@clarissimi/renderers";
+import { RELEASE_SCOPE_SCHEMA } from "@clarissimi/schemas";
 
 import { CliUsageError, getStringFlag, type ParsedArgs } from "./args.js";
 import { DEFAULT_CONFIG_PATHS } from "./config.js";
@@ -44,7 +45,7 @@ export async function readReleaseScope(args: ParsedArgs, io: CliIo, requirePullR
   }
   if (
     !isObject(value) ||
-    value.schemaVersion !== "clarissimi.release-scope/v1" ||
+    value.schemaVersion !== RELEASE_SCOPE_SCHEMA ||
     !Array.isArray(value.repositories) ||
     value.repositories.length === 0 ||
     value.repositories.length > MAX_LIVE_PULL_REQUESTS
@@ -98,11 +99,11 @@ export async function readReleaseScope(args: ParsedArgs, io: CliIo, requirePullR
 export async function releaseOutputPath(
   out: string,
   io: CliIo,
-  scope: Awaited<ReturnType<typeof readReleaseScope>>,
+  scope: { readonly scopePath?: string; readonly repositories: readonly ReleaseRepository[] },
 ) {
   const requested = resolveFromCwd(io.cwd, out);
   const target = await canonicalFilePath(requested);
-  if (pathKey(target) === pathKey(scope.scopePath))
+  if (scope.scopePath !== undefined && pathKey(target) === pathKey(scope.scopePath))
     throw new CliUsageError("Save release output separately from the scope file.");
   for (const { root } of scope.repositories) {
     const inbox = join(root, DRAFTS_DIR_PATH);

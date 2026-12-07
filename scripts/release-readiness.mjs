@@ -954,7 +954,9 @@ export const disasterRecoveryDocumentContract = {
 export const actionInputsOutputsDocumentContract = {
   path: "docs/github-action/inputs-and-outputs.md",
   requiredSnippets: [
-    "- `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, or `promote-draft`, default `propose`",
+    "- `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`",
+    "- `release-scope-path`: workspace-relative v1 scope JSON for `release-report`",
+    "- `release-notes-path`: optional new workspace-relative Markdown target for `release-report`",
     "- `gate-mode`: `advisory` or `required`, default `advisory`; used only by `gate`",
     "- `draft-path`: approved `.clarissimi/drafts/*.json` path required by `promote-draft`",
     "- `allow-legacy-approval`: `true` or `false`, default `false`; only permits an older approved",
@@ -995,6 +997,7 @@ export const actionInputsOutputsDocumentContract = {
     "- `gate-passed`",
     "- `gate-decision`",
     "- `gate-reason`",
+    "Only `release-report` emits `release-ledger-status`, `release-included-pr-count`,",
     "Outputs must not include raw provider output, raw diff text, raw issue text, tokens, private keys",
     "Step summary content follows the same",
     "raw-evidence exclusion rules as action outputs.",
@@ -1005,7 +1008,7 @@ export const actionContractDocumentContract = {
   path: "docs/github-action/action-contract.md",
   requiredSnippets: [
     "The Action supports dry-run summaries, public recognition proposals, direct commits",
-    "- `INPUT_MODE`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, or `promote-draft`, default `propose`",
+    "- `INPUT_MODE`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`",
     "- `INPUT_GATE_MODE`: `advisory` or `required`, default `advisory`; used only by `gate`",
     "- `INPUT_DRAFT_PATH`: approved `.clarissimi/drafts/*.json` path required by `promote-draft`",
     "- `INPUT_ALLOW_LEGACY_APPROVAL`: `true` or `false`, default `false`; permits only a missing",
@@ -1032,6 +1035,7 @@ export const actionContractDocumentContract = {
     "`comment-mode` is explicit and does not load from repository config.",
     "Invalid summary paths fail before provider",
     "`gate` is an opt-in pre-merge mode governed by ADR 0057.",
+    "`release-report` is an explicit read-only mode governed by ADR 0068.",
     "Human-readable text may follow the marker; the JSON marker remains",
     "Fixture-first `propose` succeeds only when the fixture explicitly carries an approved or",
     "Normal provider drafts remain non-public and fail closed",
@@ -1077,6 +1081,7 @@ export const actionPermissionsDocumentContract = {
     "| `promote-draft` | `write` | `write` | `read` | Recognition proposal branch only | Yes |",
     "| `commit` | `write` | `read` | `read` | Current branch | No |",
     "| `gate` | `read` | `read` | `read` | No | No |",
+    "| `release-report` | `read` | `none` | `none` | No | No |",
     "Any permission not listed in a workflow should remain unset",
     "- `contents: read`",
     "Dry-run mode should not write recognition files, branches, comments, or pull requests.",

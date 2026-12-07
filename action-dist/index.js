@@ -9,7 +9,8 @@ var ACTION_MODES = [
   "commit",
   "stage-draft",
   "promote-draft",
-  "gate"
+  "gate",
+  "release-report"
 ];
 function isActionMode(value) {
   return ACTION_MODES.includes(value);
@@ -143,7 +144,7 @@ async function git(runtime, repositoryDir, args) {
   return result.stdout.trim();
 }
 function runGit(repositoryDir, args) {
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve5, reject) => {
     const child = spawn("git", args, {
       cwd: repositoryDir,
       stdio: ["ignore", "pipe", "pipe"]
@@ -160,7 +161,7 @@ function runGit(repositoryDir, args) {
     });
     child.on("error", reject);
     child.on("close", (exitCode2) => {
-      resolve4({
+      resolve5({
         exitCode: exitCode2 ?? 1,
         stdout,
         stderr
@@ -553,7 +554,7 @@ async function gitExitCode(repositoryDir, args) {
   return (await runGit2(repositoryDir, args)).exitCode;
 }
 function runGit2(repositoryDir, args) {
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve5, reject) => {
     const child = spawn2("git", args, {
       cwd: repositoryDir,
       stdio: ["ignore", "pipe", "pipe"]
@@ -570,7 +571,7 @@ function runGit2(repositoryDir, args) {
     });
     child.on("error", reject);
     child.on("close", (exitCode2) => {
-      resolve4({
+      resolve5({
         exitCode: exitCode2 ?? 1,
         stdout,
         stderr
@@ -725,7 +726,7 @@ async function git3(repositoryDir, args) {
   return result.stdout.trim();
 }
 function runGit3(repositoryDir, args) {
-  return new Promise((resolve4, reject) => {
+  return new Promise((resolve5, reject) => {
     const child = spawn3("git", args, {
       cwd: repositoryDir,
       stdio: ["ignore", "pipe", "pipe"]
@@ -742,9 +743,649 @@ function runGit3(repositoryDir, args) {
     });
     child.on("error", reject);
     child.on("close", (exitCode2) => {
-      resolve4({ exitCode: exitCode2 ?? 1, stdout, stderr });
+      resolve5({ exitCode: exitCode2 ?? 1, stdout, stderr });
     });
   });
+}
+
+// packages/schemas/dist/types.js
+var ASSESSMENT_SCHEMA_VERSION = "clarissimi.assessment/v1";
+var REVIEW_DECISION_SCHEMA_VERSION = "clarissimi.review-decision/v1";
+var REVIEW_GATE_MODES = ["advisory", "required"];
+var REVIEW_DECISIONS = ["approved", "skip"];
+var CONFIG_PROVIDERS = ["fake", "openai-compatible"];
+var CONFIG_PROVIDER_THINKING_VALUES = ["disabled"];
+var CONFIG_PROVIDER_ENDPOINT_TRUST_VALUES = ["public", "private-network"];
+var CONFIG_MODES = ["dry-run", "propose", "commit"];
+var CONFIG_MARKDOWN_SUMMARIES = ["none", "table", "gallery"];
+var CONTRIBUTOR_KINDS = ["human", "bot", "ai_agent"];
+var CONTRIBUTION_TYPES = [
+  "bug_fix",
+  "bug_report",
+  "reproduction",
+  "test",
+  "performance",
+  "documentation",
+  "security",
+  "accessibility",
+  "api_design",
+  "maintenance",
+  "translation",
+  "release_validation",
+  "example",
+  "other"
+];
+var IMPACT_LEVELS = ["low", "medium", "high"];
+var APPROVAL_STATUSES = [
+  "draft",
+  "auto_approved",
+  "approved",
+  "rejected",
+  "skipped"
+];
+var EVIDENCE_KINDS = [
+  "pull_request",
+  "issue",
+  "review",
+  "comment",
+  "commit",
+  "file",
+  "label",
+  "test",
+  "maintainer_note",
+  "advisory"
+];
+var CLAIM_EVIDENCE_FIELDS = ["evidenceSummary", "publicRecognitionText"];
+
+// packages/schemas/dist/diagnostics.js
+var FIELDS = /* @__PURE__ */ new Set([
+  "schemaVersion",
+  "contributor",
+  "platform",
+  "id",
+  "login",
+  "profileUrl",
+  "kind",
+  "contributionType",
+  "affectedArea",
+  "impactLevel",
+  "evidenceSummary",
+  "evidenceRefs",
+  "url",
+  "title",
+  "excerpt",
+  "claimEvidenceLinks",
+  "field",
+  "text",
+  "evidenceRefIndexes",
+  "suggestedBadge",
+  "publicRecognitionText",
+  "confidence",
+  "maintainerApprovalStatus",
+  "approvalSnapshot",
+  "contentSha256",
+  "recordedAt",
+  "source",
+  "repository",
+  "event",
+  "pullRequestNumber",
+  "mergedAt",
+  "ledger",
+  "assessments",
+  "headSha",
+  "decision",
+  "reason"
+]);
+function sanitizeValidationIssuePath(path) {
+  let result = "$";
+  let rest = path.startsWith("$") ? path.slice(1) : "";
+  while (rest.length > 0) {
+    const index = /^\[(0|[1-9]\d{0,8})\]/.exec(rest);
+    if (index !== null) {
+      result += index[0];
+      rest = rest.slice(index[0].length);
+      continue;
+    }
+    const field = /^\.([A-Za-z][A-Za-z0-9]*)(?=\.|\[|$)/.exec(rest);
+    if (field === null || !FIELDS.has(field[1]))
+      return result;
+    result += field[0];
+    rest = rest.slice(field[0].length);
+  }
+  return result;
+}
+function publicValidationDiagnostics(issues) {
+  const bounded = issues.slice(0, 8);
+  const issueCodes = [
+    ...new Set(bounded.map((issue) => /^[a-z][a-z0-9_]{0,79}$/.test(issue.code) ? issue.code : "validation_failed"))
+  ];
+  const issuePaths = [...new Set(bounded.map((issue) => sanitizeValidationIssuePath(issue.path)))];
+  const recovery = issues.some((issue) => ["approval_snapshot_required", "approval_snapshot_mismatch", "invalid_stage_status"].includes(issue.code));
+  return {
+    issueCodes,
+    issuePaths,
+    ...recovery ? {
+      recoveryHint: "To approve edited text, set maintainerApprovalStatus back to draft, remove the old approvalSnapshot, review the content, and run clarissimi approve-draft again."
+    } : {}
+  };
+}
+
+// packages/schemas/dist/validation.js
+var MAX_ASSESSMENT_NESTING_DEPTH = 64;
+var RANKING_LANGUAGE_PATTERNS = [
+  /\bleaderboard\b/i,
+  /\btotal\s+score\b/i,
+  /\baverage\s+score\b/i,
+  /\bhigh\s+score\b/i,
+  /\bscore\s+share\b/i,
+  /\bpoint\s+share\b/i,
+  /\bpoints\s+share\b/i,
+  /\bimpact\s+weight\s+share\b/i,
+  /\bcontribution\s+weight\s+share\b/i,
+  /\bshare\s+of\s+(?:the\s+)?(?:(?:last|past)\s+\d+\s+(?:days'?|months'?)\s+|recent\s+|total\s+)?(?:score|points|impact\s+weight|contribution\s+weight)\b/i,
+  /\b\d+(?:\.\d+)?\s*%\s+of\s+(?:the\s+)?(?:(?:last|past)\s+\d+\s+(?:days'?|months'?)|recent|total)?\s*(?:contribution\s+)?(?:score|points|impact\s+weight|contribution\s+weight)\b/i,
+  /\b\d+(?:\.\d+)?\s+percent\s+of\s+(?:the\s+)?(?:(?:last|past)\s+\d+\s+(?:days'?|months'?)|recent|total)?\s*(?:contribution\s+)?(?:score|points|impact\s+weight|contribution\s+weight)\b/i,
+  /최근\s*\d+\s*개월(?:간)?\s*(?:전체\s*)?(?:기여\s*)?(?:점수|가중치)\s*(?:비율|점유율|몫)?/i,
+  /(?:기여\s*)?(?:점수|가중치)\s*(?:비율|점유율)/i,
+  /\bcontribution\s+points\b/i,
+  /\bleaderboard\s+points\b/i,
+  /\bcontributor\s+tier\b/i,
+  /\brank(?:ed|ing)?\b/i,
+  /\btop\s+\d+\s+contributor\b/i,
+  /\b(?:gold|silver|bronze)\s+contributor\b/i,
+  /\bmedium\s+contributor\b/i,
+  /\bmedium\s+quality\b/i,
+  /\blow-quality\s+contributor\b/i
+];
+var PUBLIC_SCORE_FIELD_NAMES = /* @__PURE__ */ new Set([
+  "score",
+  "totalscore",
+  "averagescore",
+  "scoreshare",
+  "pointshare",
+  "pointsshare",
+  "impactweightshare",
+  "contributionweightshare",
+  "recentscoreshare",
+  "recentpointshare",
+  "recentpointsshare",
+  "recentimpactweightshare",
+  "recentcontributionweightshare",
+  "contributionshare",
+  "recentcontributionshare",
+  "rank",
+  "ranking",
+  "leaderboard",
+  "leaderboardposition",
+  "contributortier",
+  "tier",
+  "points"
+]);
+var PUBLIC_SCORE_FIELD_SUFFIXES = [
+  "scoreshare",
+  "pointshare",
+  "pointsshare",
+  "impactweightshare",
+  "contributionweightshare",
+  "contributionshare",
+  "scorepercent",
+  "pointpercent",
+  "pointspercent",
+  "impactweightpercent",
+  "contributionweightpercent",
+  "contributionpercent"
+];
+function isContributionType(value) {
+  return CONTRIBUTION_TYPES.includes(value);
+}
+function isConfigProvider(value) {
+  return CONFIG_PROVIDERS.includes(value);
+}
+function isConfigProviderThinking(value) {
+  return CONFIG_PROVIDER_THINKING_VALUES.includes(value);
+}
+function isConfigProviderEndpointTrust(value) {
+  return CONFIG_PROVIDER_ENDPOINT_TRUST_VALUES.includes(value);
+}
+function isConfigMarkdownSummary(value) {
+  return CONFIG_MARKDOWN_SUMMARIES.includes(value);
+}
+function isContributorKind(value) {
+  return CONTRIBUTOR_KINDS.includes(value);
+}
+function isImpactLevel(value) {
+  return IMPACT_LEVELS.includes(value);
+}
+function isApprovalStatus(value) {
+  return APPROVAL_STATUSES.includes(value);
+}
+function isReviewGateMode(value) {
+  return REVIEW_GATE_MODES.includes(value);
+}
+function isReviewDecisionValue(value) {
+  return REVIEW_DECISIONS.includes(value);
+}
+function validateReviewDecision(value) {
+  const issues = [];
+  if (!isRecord(value)) {
+    return invalid([
+      { path: "$", code: "expected_object", message: "Review decision must be an object." }
+    ]);
+  }
+  expectLiteral(value.schemaVersion, REVIEW_DECISION_SCHEMA_VERSION, "$.schemaVersion", issues);
+  expectRepositoryName(value.repository, "$.repository", issues);
+  expectPositiveInteger(value.pullRequestNumber, "$.pullRequestNumber", issues);
+  if (typeof value.headSha !== "string" || !/^[a-f0-9]{40}$/i.test(value.headSha)) {
+    pushIssue(issues, "$.headSha", "invalid_commit_sha", "Head SHA must be a 40-character Git commit SHA.");
+  }
+  expectEnum(value.decision, isReviewDecisionValue, "$.decision", issues);
+  expectNonEmptyString(value.reason, "$.reason", issues);
+  if (typeof value.reason === "string" && value.reason.length > 1e3) {
+    pushIssue(issues, "$.reason", "string_too_long", "Review decision reason must not exceed 1000 characters.");
+  }
+  return issues.length === 0 ? { ok: true, value, issues: [] } : invalid(issues);
+}
+function isEvidenceKind(value) {
+  return EVIDENCE_KINDS.includes(value);
+}
+function hasPublicRankingLanguage(value) {
+  return RANKING_LANGUAGE_PATTERNS.some((pattern) => pattern.test(value));
+}
+function validateContributionAssessment(value) {
+  const issues = [];
+  if (!isRecord(value)) {
+    return invalid([
+      {
+        path: "$",
+        code: "expected_object",
+        message: "Assessment must be an object."
+      }
+    ]);
+  }
+  expectLiteral(value.schemaVersion, ASSESSMENT_SCHEMA_VERSION, "$.schemaVersion", issues);
+  if (!rejectPublicScoreFields(value, "$", issues)) {
+    return invalid(issues);
+  }
+  validateContributor(value.contributor, "$.contributor", issues);
+  expectEnum(value.contributionType, isContributionType, "$.contributionType", issues);
+  expectPublicNarrativeText(value.affectedArea, "$.affectedArea", issues);
+  expectEnum(value.impactLevel, isImpactLevel, "$.impactLevel", issues);
+  expectPublicNarrativeText(value.evidenceSummary, "$.evidenceSummary", issues);
+  validateEvidenceRefs(value.evidenceRefs, "$.evidenceRefs", issues);
+  validateClaimEvidenceLinks(value.claimEvidenceLinks, value, issues);
+  expectPublicNarrativeText(value.suggestedBadge, "$.suggestedBadge", issues);
+  expectPublicNarrativeText(value.publicRecognitionText, "$.publicRecognitionText", issues);
+  expectConfidence(value.confidence, "$.confidence", issues);
+  expectEnum(value.maintainerApprovalStatus, isApprovalStatus, "$.maintainerApprovalStatus", issues);
+  validateDraftApprovalSnapshot(value.approvalSnapshot, value.maintainerApprovalStatus, issues);
+  validateSource(value.source, "$.source", issues);
+  if (issues.length > 0) {
+    return invalid(issues);
+  }
+  return {
+    ok: true,
+    value,
+    issues: []
+  };
+}
+function isClaimEvidenceField(value) {
+  return CLAIM_EVIDENCE_FIELDS.includes(value);
+}
+function validateClaimEvidenceLinks(value, assessment, issues) {
+  if (value === void 0) {
+    return;
+  }
+  if (!Array.isArray(value)) {
+    pushIssue(issues, "$.claimEvidenceLinks", "expected_array", "Claim evidence links must be an array.");
+    return;
+  }
+  const linksByField = /* @__PURE__ */ new Map();
+  value.forEach((link, index) => {
+    const path = `$.claimEvidenceLinks[${index}]`;
+    if (!isRecord(link)) {
+      pushIssue(issues, path, "expected_object", "Claim evidence link must be an object.");
+      return;
+    }
+    if (typeof link.field !== "string" || !isClaimEvidenceField(link.field)) {
+      pushIssue(issues, `${path}.field`, "invalid_claim_field", "Claim evidence field is unknown.");
+      return;
+    }
+    expectNonEmptyString(link.text, `${path}.text`, issues);
+    if (typeof link.text === "string" && link.text.trim().length > 0) {
+      const texts = linksByField.get(link.field) ?? [];
+      texts.push(link.text);
+      linksByField.set(link.field, texts);
+    }
+    if (!Array.isArray(link.evidenceRefIndexes) || link.evidenceRefIndexes.length === 0) {
+      pushIssue(issues, `${path}.evidenceRefIndexes`, "empty_evidence_links", "A claim must link to at least one evidence reference.");
+      return;
+    }
+    const seen = /* @__PURE__ */ new Set();
+    link.evidenceRefIndexes.forEach((refIndex, refPosition) => {
+      const refPath = `${path}.evidenceRefIndexes[${refPosition}]`;
+      if (typeof refIndex !== "number" || !Number.isInteger(refIndex) || refIndex < 0 || !Array.isArray(assessment.evidenceRefs) || refIndex >= assessment.evidenceRefs.length) {
+        pushIssue(issues, refPath, "invalid_evidence_index", "Evidence reference index is invalid.");
+      } else if (seen.has(refIndex)) {
+        pushIssue(issues, refPath, "duplicate_evidence_index", "Evidence reference index is repeated.");
+      } else {
+        seen.add(refIndex);
+      }
+    });
+  });
+  for (const field of CLAIM_EVIDENCE_FIELDS) {
+    const texts = linksByField.get(field);
+    if (texts === void 0) {
+      pushIssue(issues, "$.claimEvidenceLinks", "missing_claim_field", `Claims must cover ${field}.`);
+    } else if (texts.join(" ") !== assessment[field]) {
+      pushIssue(issues, `$.${field}`, "claim_evidence_text_mismatch", `Claim evidence links must cover the complete ${field} text in order.`);
+    }
+  }
+}
+function validateDraftApprovalSnapshot(value, status, issues) {
+  if (value === void 0) {
+    return;
+  }
+  if (status !== "approved") {
+    pushIssue(issues, "$.approvalSnapshot", "invalid_approval_snapshot_status", "An approval snapshot requires maintainerApprovalStatus approved.");
+  }
+  if (!isRecord(value)) {
+    pushIssue(issues, "$.approvalSnapshot", "expected_object", "Approval snapshot must be an object.");
+    return;
+  }
+  if (typeof value.contentSha256 !== "string" || !/^[0-9a-f]{64}$/.test(value.contentSha256)) {
+    pushIssue(issues, "$.approvalSnapshot.contentSha256", "invalid_digest", "Approval snapshot digest must be a lowercase SHA-256 hex string.");
+  }
+  expectIsoDateTime(value.recordedAt, "$.approvalSnapshot.recordedAt", issues);
+}
+function validateClarissimiConfig(value) {
+  const issues = [];
+  if (!isRecord(value)) {
+    return invalid([
+      {
+        path: "$",
+        code: "expected_object",
+        message: "Clarissimi config must be a JSON object."
+      }
+    ]);
+  }
+  const provider = expectOptionalEnum(value.provider, CONFIG_PROVIDERS, "$.provider", issues);
+  const providerEndpoint = expectOptionalHttpUrl(value.providerEndpoint, "$.providerEndpoint", issues);
+  const providerEndpointTrust = expectOptionalEnum(value.providerEndpointTrust, CONFIG_PROVIDER_ENDPOINT_TRUST_VALUES, "$.providerEndpointTrust", issues);
+  const providerModel = expectOptionalNonEmptyString(value.providerModel, "$.providerModel", issues);
+  const providerThinking = expectOptionalEnum(value.providerThinking, CONFIG_PROVIDER_THINKING_VALUES, "$.providerThinking", issues);
+  const mode = expectOptionalEnum(value.mode, CONFIG_MODES, "$.mode", issues);
+  const markdownSummary = expectOptionalEnum(value.markdownSummary, CONFIG_MARKDOWN_SUMMARIES, "$.markdownSummary", issues);
+  const includeAutomationContributors = expectOptionalBoolean(value.includeAutomationContributors, "$.includeAutomationContributors", issues);
+  if (issues.length > 0) {
+    return invalid(issues);
+  }
+  const config = {};
+  if (provider !== void 0) {
+    config.provider = provider;
+  }
+  if (providerEndpoint !== void 0) {
+    config.providerEndpoint = providerEndpoint;
+  }
+  if (providerEndpointTrust !== void 0) {
+    config.providerEndpointTrust = providerEndpointTrust;
+  }
+  if (providerModel !== void 0) {
+    config.providerModel = providerModel;
+  }
+  if (providerThinking !== void 0) {
+    config.providerThinking = providerThinking;
+  }
+  if (mode !== void 0) {
+    config.mode = mode;
+  }
+  if (markdownSummary !== void 0) {
+    config.markdownSummary = markdownSummary;
+  }
+  if (includeAutomationContributors !== void 0) {
+    config.includeAutomationContributors = includeAutomationContributors;
+  }
+  return {
+    ok: true,
+    value: config,
+    issues: []
+  };
+}
+function validateContributorIdentity(value) {
+  const issues = [];
+  validateContributor(value, "$", issues);
+  return issues.length === 0 ? { ok: true, value, issues: [] } : invalid(issues);
+}
+function validateContributor(value, path, issues) {
+  if (!isRecord(value)) {
+    pushIssue(issues, path, "expected_object", "Contributor must be an object.");
+    return;
+  }
+  expectLiteral(value.platform, "github", `${path}.platform`, issues);
+  expectNonEmptyString(value.id, `${path}.id`, issues);
+  expectNonEmptyString(value.login, `${path}.login`, issues);
+  expectGitHubProfileUrl(value.profileUrl, value.login, value.kind, `${path}.profileUrl`, issues);
+  if (value.kind !== void 0) {
+    expectEnum(value.kind, isContributorKind, `${path}.kind`, issues);
+  }
+}
+function expectGitHubProfileUrl(value, login, kind, path, issues) {
+  if (typeof value !== "string" || typeof login !== "string") {
+    expectUrl(value, path, issues);
+    return;
+  }
+  try {
+    const parsed = new URL(value);
+    const normalizedPath = decodeURIComponent(parsed.pathname).replace(/\/$/, "");
+    const expectedUserPath = `/${login}`.toLowerCase();
+    const expectedAppPath = `/apps/${login.replace(/\[bot\]$/i, "")}`.toLowerCase();
+    const validPath = normalizedPath.toLowerCase() === expectedUserPath || kind === "bot" && normalizedPath.toLowerCase() === expectedAppPath;
+    if (parsed.protocol !== "https:" || parsed.hostname.toLowerCase() !== "github.com" || parsed.port !== "" || parsed.username !== "" || parsed.password !== "" || parsed.search !== "" || parsed.hash !== "" || !validPath) {
+      pushIssue(issues, path, "invalid_github_profile_url", "GitHub contributor profile URL must match the contributor login.");
+    }
+  } catch {
+    pushIssue(issues, path, "invalid_url", "Value must be a valid URL.");
+  }
+}
+function validateEvidenceRefs(value, path, issues) {
+  if (!Array.isArray(value)) {
+    pushIssue(issues, path, "expected_array", "Evidence refs must be an array.");
+    return;
+  }
+  if (value.length === 0) {
+    pushIssue(issues, path, "empty_array", "At least one evidence ref is required.");
+    return;
+  }
+  value.forEach((entry, index) => {
+    const entryPath = `${path}[${index}]`;
+    if (!isRecord(entry)) {
+      pushIssue(issues, entryPath, "expected_object", "Evidence ref must be an object.");
+      return;
+    }
+    expectEnum(entry.kind, isEvidenceKind, `${entryPath}.kind`, issues);
+    expectNonEmptyString(entry.id, `${entryPath}.id`, issues);
+    if (entry.url !== void 0) {
+      expectUrl(entry.url, `${entryPath}.url`, issues);
+    }
+    if (entry.title !== void 0) {
+      expectNonEmptyString(entry.title, `${entryPath}.title`, issues);
+    }
+    if (entry.excerpt !== void 0) {
+      expectNonEmptyString(entry.excerpt, `${entryPath}.excerpt`, issues);
+    }
+  });
+}
+function validateSource(value, path, issues) {
+  if (!isRecord(value)) {
+    pushIssue(issues, path, "expected_object", "Source must be an object.");
+    return;
+  }
+  expectRepositoryName(value.repository, `${path}.repository`, issues);
+  expectLiteral(value.event, "merged_pull_request", `${path}.event`, issues);
+  expectPositiveInteger(value.pullRequestNumber, `${path}.pullRequestNumber`, issues);
+  if (value.mergedAt !== void 0) {
+    expectIsoDateTime(value.mergedAt, `${path}.mergedAt`, issues);
+  }
+}
+function expectPublicNarrativeText(value, path, issues) {
+  expectNonEmptyString(value, path, issues);
+  if (typeof value === "string" && hasPublicRankingLanguage(value)) {
+    pushIssue(issues, path, "public_ranking_language", "Public recognition fields must not contain contributor scoring or ranking language.");
+  }
+}
+function expectConfidence(value, path, issues) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    pushIssue(issues, path, "expected_number", "Confidence must be a finite number.");
+    return;
+  }
+  if (value < 0 || value > 1) {
+    pushIssue(issues, path, "out_of_range", "Confidence must be between 0 and 1.");
+  }
+}
+function rejectPublicScoreFields(value, path, issues, depth = 0) {
+  if (depth > MAX_ASSESSMENT_NESTING_DEPTH) {
+    pushIssue(issues, path, "assessment_nesting_limit", "Assessment values must not be nested more than 64 levels below the root.");
+    return false;
+  }
+  if (Array.isArray(value)) {
+    for (const [index, entry] of value.entries()) {
+      if (!rejectPublicScoreFields(entry, `${path}[${index}]`, issues, depth + 1))
+        return false;
+    }
+    return true;
+  }
+  if (!isRecord(value)) {
+    return true;
+  }
+  for (const [key, nestedValue] of Object.entries(value)) {
+    const fieldPath = `${path}.${key}`;
+    if (isPublicScoreFieldName(key)) {
+      pushIssue(issues, fieldPath, "public_score_field", "Assessment must not contain public score, rank, leaderboard, point, or contributor tier fields.");
+    }
+    if (!rejectPublicScoreFields(nestedValue, fieldPath, issues, depth + 1))
+      return false;
+  }
+  return true;
+}
+function normalizeFieldName(value) {
+  return value.replace(/[^A-Za-z0-9]+/g, "").toLowerCase();
+}
+function isPublicScoreFieldName(value) {
+  const normalized = normalizeFieldName(value);
+  return PUBLIC_SCORE_FIELD_NAMES.has(normalized) || PUBLIC_SCORE_FIELD_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+}
+function expectEnum(value, guard, path, issues) {
+  if (typeof value !== "string" || !guard(value)) {
+    pushIssue(issues, path, "invalid_enum", "Value is not in the allowed set.");
+  }
+}
+function expectLiteral(value, expected, path, issues) {
+  if (value !== expected) {
+    pushIssue(issues, path, "invalid_literal", `Value must be ${expected}.`);
+  }
+}
+function expectNonEmptyString(value, path, issues) {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    pushIssue(issues, path, "empty_string", "Value must be a non-empty string.");
+  }
+}
+function expectOptionalNonEmptyString(value, path, issues) {
+  if (value === void 0) {
+    return void 0;
+  }
+  if (typeof value !== "string" || value.trim().length === 0) {
+    pushIssue(issues, path, "empty_string", "Value must be a non-empty string.");
+    return void 0;
+  }
+  return value;
+}
+function expectOptionalHttpUrl(value, path, issues) {
+  const normalized = expectOptionalNonEmptyString(value, path, issues);
+  if (normalized === void 0) {
+    return void 0;
+  }
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      pushIssue(issues, path, "invalid_url_protocol", "Value must be an HTTP(S) URL.");
+      return void 0;
+    }
+  } catch {
+    pushIssue(issues, path, "invalid_url", "Value must be a valid HTTP(S) URL.");
+    return void 0;
+  }
+  return normalized;
+}
+function expectOptionalEnum(value, allowedValues, path, issues) {
+  if (value === void 0) {
+    return void 0;
+  }
+  const selected = allowedValues.find((candidate) => candidate === value);
+  if (selected === void 0) {
+    pushIssue(issues, path, "invalid_enum", `Allowed values: ${allowedValues.join(", ")}.`);
+    return void 0;
+  }
+  return selected;
+}
+function expectOptionalBoolean(value, path, issues) {
+  if (value === void 0) {
+    return void 0;
+  }
+  if (typeof value !== "boolean") {
+    pushIssue(issues, path, "expected_boolean", "Value must be a boolean.");
+    return void 0;
+  }
+  return value;
+}
+function expectUrl(value, path, issues) {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    pushIssue(issues, path, "invalid_url", "Value must be a non-empty URL string.");
+    return;
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "https:") {
+      pushIssue(issues, path, "invalid_url_protocol", "URL must use https.");
+    }
+  } catch {
+    pushIssue(issues, path, "invalid_url", "Value must be a valid URL.");
+  }
+}
+function expectRepositoryName(value, path, issues) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)) {
+    pushIssue(issues, path, "invalid_repository", "Repository must use owner/name format.");
+  }
+}
+function expectPositiveInteger(value, path, issues) {
+  if (!Number.isInteger(value) || typeof value !== "number" || value <= 0) {
+    pushIssue(issues, path, "invalid_integer", "Value must be a positive integer.");
+  }
+}
+function expectIsoDateTime(value, path, issues) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString() !== value) {
+    pushIssue(issues, path, "invalid_datetime", "Value must be a canonical RFC 3339 UTC date time with milliseconds.");
+  }
+}
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function pushIssue(issues, path, code, message) {
+  issues.push({ path, code, message });
+}
+function invalid(issues) {
+  return {
+    ok: false,
+    issues
+  };
+}
+
+// packages/schemas/dist/release-scope.js
+var RELEASE_SCOPE_SCHEMA = "clarissimi.release-scope/v1";
+var MAX_RELEASE_SCOPE_PRS = 25;
+function isGitHubRepository(value) {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(value);
+}
+function isPullRequestSelection(values) {
+  return values.length > 0 && values.length <= MAX_RELEASE_SCOPE_PRS && values.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value > 0) && new Set(values).size === values.length;
 }
 
 // packages/github/dist/api-client.js
@@ -763,7 +1404,7 @@ var GitHubApiClientError = class extends Error {
     this.retryable = isRetryableCode(code);
   }
 };
-function createGitHubApiClient(options = {}) {
+function createReadTransport(options) {
   const apiUrl = normalizeApiUrl(options.apiUrl);
   const fetchImpl = options.fetch ?? fetch;
   const timeoutMs = positiveIntegerOption(options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS, "timeoutMs");
@@ -784,6 +1425,10 @@ function createGitHubApiClient(options = {}) {
       return read();
     }
   };
+  return { apiUrl, request };
+}
+function createGitHubApiClient(options = {}) {
+  const { apiUrl, request } = createReadTransport(options);
   return {
     async getPullRequest(input) {
       const response = await request(`${apiUrl}/repos/${input.repository}/pulls/${input.pullRequestNumber}`);
@@ -906,7 +1551,7 @@ function parseReviewComment(value) {
   assignOptional(comment, "htmlUrl", expectOptionalNullableString(value.html_url, "html_url"));
   assignOptional(comment, "path", expectOptionalNullableString(value.path, "path"));
   assignOptional(comment, "diffHunk", expectOptionalNullableString(value.diff_hunk, "diff_hunk"));
-  if (isRecord(value.user)) {
+  if (isRecord2(value.user)) {
     const user = {
       id: expectStringOrNumber(value.user.id, "user.id"),
       login: expectString(value.user.login, "user.login")
@@ -926,7 +1571,7 @@ function parseReview(value) {
   const review = { id: expectStringOrNumber(value.id, "review.id"), state };
   assignOptional(review, "body", expectOptionalNullableText(value.body, "review.body"));
   assignOptional(review, "htmlUrl", expectOptionalNullableString(value.html_url, "review.html_url"));
-  if (isRecord(value.user))
+  if (isRecord2(value.user))
     assignOptional(review, "user", parseActor(value.user));
   return review;
 }
@@ -936,10 +1581,10 @@ function parseIssue(value) {
     number: expectNumber(value.number, "issue.number"),
     title: expectString(value.title, "issue.title"),
     htmlUrl: expectString(value.html_url, "issue.html_url"),
-    isPullRequest: isRecord(value.pull_request)
+    isPullRequest: isRecord2(value.pull_request)
   };
   assignOptional(issue, "body", expectOptionalNullableText(value.body, "issue.body"));
-  if (isRecord(value.user))
+  if (isRecord2(value.user))
     assignOptional(issue, "user", parseActor(value.user));
   return issue;
 }
@@ -1091,7 +1736,7 @@ function parseOptionalJson(text) {
   }
 }
 function githubMessage(value) {
-  if (isRecord(value) && typeof value.message === "string") {
+  if (isRecord2(value) && typeof value.message === "string") {
     return value.message;
   }
   return "GitHub API request failed.";
@@ -1130,11 +1775,11 @@ function expectStringOrNumber(value, field) {
   return value;
 }
 function assertRecord(value, name) {
-  if (!isRecord(value)) {
+  if (!isRecord2(value)) {
     throw new GitHubApiClientError("unexpected_response", `GitHub API ${name} response must be an object.`);
   }
 }
-function isRecord(value) {
+function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function assignOptional(target, key, value) {
@@ -1513,636 +2158,6 @@ function assignOptional2(target, key, value) {
   if (value !== void 0) {
     target[key] = value;
   }
-}
-
-// packages/schemas/dist/types.js
-var ASSESSMENT_SCHEMA_VERSION = "clarissimi.assessment/v1";
-var REVIEW_DECISION_SCHEMA_VERSION = "clarissimi.review-decision/v1";
-var REVIEW_GATE_MODES = ["advisory", "required"];
-var REVIEW_DECISIONS = ["approved", "skip"];
-var CONFIG_PROVIDERS = ["fake", "openai-compatible"];
-var CONFIG_PROVIDER_THINKING_VALUES = ["disabled"];
-var CONFIG_PROVIDER_ENDPOINT_TRUST_VALUES = ["public", "private-network"];
-var CONFIG_MODES = ["dry-run", "propose", "commit"];
-var CONFIG_MARKDOWN_SUMMARIES = ["none", "table", "gallery"];
-var CONTRIBUTOR_KINDS = ["human", "bot", "ai_agent"];
-var CONTRIBUTION_TYPES = [
-  "bug_fix",
-  "bug_report",
-  "reproduction",
-  "test",
-  "performance",
-  "documentation",
-  "security",
-  "accessibility",
-  "api_design",
-  "maintenance",
-  "translation",
-  "release_validation",
-  "example",
-  "other"
-];
-var IMPACT_LEVELS = ["low", "medium", "high"];
-var APPROVAL_STATUSES = [
-  "draft",
-  "auto_approved",
-  "approved",
-  "rejected",
-  "skipped"
-];
-var EVIDENCE_KINDS = [
-  "pull_request",
-  "issue",
-  "review",
-  "comment",
-  "commit",
-  "file",
-  "label",
-  "test",
-  "maintainer_note",
-  "advisory"
-];
-var CLAIM_EVIDENCE_FIELDS = ["evidenceSummary", "publicRecognitionText"];
-
-// packages/schemas/dist/diagnostics.js
-var FIELDS = /* @__PURE__ */ new Set([
-  "schemaVersion",
-  "contributor",
-  "platform",
-  "id",
-  "login",
-  "profileUrl",
-  "kind",
-  "contributionType",
-  "affectedArea",
-  "impactLevel",
-  "evidenceSummary",
-  "evidenceRefs",
-  "url",
-  "title",
-  "excerpt",
-  "claimEvidenceLinks",
-  "field",
-  "text",
-  "evidenceRefIndexes",
-  "suggestedBadge",
-  "publicRecognitionText",
-  "confidence",
-  "maintainerApprovalStatus",
-  "approvalSnapshot",
-  "contentSha256",
-  "recordedAt",
-  "source",
-  "repository",
-  "event",
-  "pullRequestNumber",
-  "mergedAt",
-  "ledger",
-  "assessments",
-  "headSha",
-  "decision",
-  "reason"
-]);
-function sanitizeValidationIssuePath(path) {
-  let result = "$";
-  let rest = path.startsWith("$") ? path.slice(1) : "";
-  while (rest.length > 0) {
-    const index = /^\[(0|[1-9]\d{0,8})\]/.exec(rest);
-    if (index !== null) {
-      result += index[0];
-      rest = rest.slice(index[0].length);
-      continue;
-    }
-    const field = /^\.([A-Za-z][A-Za-z0-9]*)(?=\.|\[|$)/.exec(rest);
-    if (field === null || !FIELDS.has(field[1]))
-      return result;
-    result += field[0];
-    rest = rest.slice(field[0].length);
-  }
-  return result;
-}
-function publicValidationDiagnostics(issues) {
-  const bounded = issues.slice(0, 8);
-  const issueCodes = [
-    ...new Set(bounded.map((issue) => /^[a-z][a-z0-9_]{0,79}$/.test(issue.code) ? issue.code : "validation_failed"))
-  ];
-  const issuePaths = [...new Set(bounded.map((issue) => sanitizeValidationIssuePath(issue.path)))];
-  const recovery = issues.some((issue) => ["approval_snapshot_required", "approval_snapshot_mismatch", "invalid_stage_status"].includes(issue.code));
-  return {
-    issueCodes,
-    issuePaths,
-    ...recovery ? {
-      recoveryHint: "To approve edited text, set maintainerApprovalStatus back to draft, remove the old approvalSnapshot, review the content, and run clarissimi approve-draft again."
-    } : {}
-  };
-}
-
-// packages/schemas/dist/validation.js
-var MAX_ASSESSMENT_NESTING_DEPTH = 64;
-var RANKING_LANGUAGE_PATTERNS = [
-  /\bleaderboard\b/i,
-  /\btotal\s+score\b/i,
-  /\baverage\s+score\b/i,
-  /\bhigh\s+score\b/i,
-  /\bscore\s+share\b/i,
-  /\bpoint\s+share\b/i,
-  /\bpoints\s+share\b/i,
-  /\bimpact\s+weight\s+share\b/i,
-  /\bcontribution\s+weight\s+share\b/i,
-  /\bshare\s+of\s+(?:the\s+)?(?:(?:last|past)\s+\d+\s+(?:days'?|months'?)\s+|recent\s+|total\s+)?(?:score|points|impact\s+weight|contribution\s+weight)\b/i,
-  /\b\d+(?:\.\d+)?\s*%\s+of\s+(?:the\s+)?(?:(?:last|past)\s+\d+\s+(?:days'?|months'?)|recent|total)?\s*(?:contribution\s+)?(?:score|points|impact\s+weight|contribution\s+weight)\b/i,
-  /\b\d+(?:\.\d+)?\s+percent\s+of\s+(?:the\s+)?(?:(?:last|past)\s+\d+\s+(?:days'?|months'?)|recent|total)?\s*(?:contribution\s+)?(?:score|points|impact\s+weight|contribution\s+weight)\b/i,
-  /최근\s*\d+\s*개월(?:간)?\s*(?:전체\s*)?(?:기여\s*)?(?:점수|가중치)\s*(?:비율|점유율|몫)?/i,
-  /(?:기여\s*)?(?:점수|가중치)\s*(?:비율|점유율)/i,
-  /\bcontribution\s+points\b/i,
-  /\bleaderboard\s+points\b/i,
-  /\bcontributor\s+tier\b/i,
-  /\brank(?:ed|ing)?\b/i,
-  /\btop\s+\d+\s+contributor\b/i,
-  /\b(?:gold|silver|bronze)\s+contributor\b/i,
-  /\bmedium\s+contributor\b/i,
-  /\bmedium\s+quality\b/i,
-  /\blow-quality\s+contributor\b/i
-];
-var PUBLIC_SCORE_FIELD_NAMES = /* @__PURE__ */ new Set([
-  "score",
-  "totalscore",
-  "averagescore",
-  "scoreshare",
-  "pointshare",
-  "pointsshare",
-  "impactweightshare",
-  "contributionweightshare",
-  "recentscoreshare",
-  "recentpointshare",
-  "recentpointsshare",
-  "recentimpactweightshare",
-  "recentcontributionweightshare",
-  "contributionshare",
-  "recentcontributionshare",
-  "rank",
-  "ranking",
-  "leaderboard",
-  "leaderboardposition",
-  "contributortier",
-  "tier",
-  "points"
-]);
-var PUBLIC_SCORE_FIELD_SUFFIXES = [
-  "scoreshare",
-  "pointshare",
-  "pointsshare",
-  "impactweightshare",
-  "contributionweightshare",
-  "contributionshare",
-  "scorepercent",
-  "pointpercent",
-  "pointspercent",
-  "impactweightpercent",
-  "contributionweightpercent",
-  "contributionpercent"
-];
-function isContributionType(value) {
-  return CONTRIBUTION_TYPES.includes(value);
-}
-function isConfigProvider(value) {
-  return CONFIG_PROVIDERS.includes(value);
-}
-function isConfigProviderThinking(value) {
-  return CONFIG_PROVIDER_THINKING_VALUES.includes(value);
-}
-function isConfigProviderEndpointTrust(value) {
-  return CONFIG_PROVIDER_ENDPOINT_TRUST_VALUES.includes(value);
-}
-function isConfigMarkdownSummary(value) {
-  return CONFIG_MARKDOWN_SUMMARIES.includes(value);
-}
-function isContributorKind(value) {
-  return CONTRIBUTOR_KINDS.includes(value);
-}
-function isImpactLevel(value) {
-  return IMPACT_LEVELS.includes(value);
-}
-function isApprovalStatus(value) {
-  return APPROVAL_STATUSES.includes(value);
-}
-function isReviewGateMode(value) {
-  return REVIEW_GATE_MODES.includes(value);
-}
-function isReviewDecisionValue(value) {
-  return REVIEW_DECISIONS.includes(value);
-}
-function validateReviewDecision(value) {
-  const issues = [];
-  if (!isRecord2(value)) {
-    return invalid([
-      { path: "$", code: "expected_object", message: "Review decision must be an object." }
-    ]);
-  }
-  expectLiteral(value.schemaVersion, REVIEW_DECISION_SCHEMA_VERSION, "$.schemaVersion", issues);
-  expectRepositoryName(value.repository, "$.repository", issues);
-  expectPositiveInteger(value.pullRequestNumber, "$.pullRequestNumber", issues);
-  if (typeof value.headSha !== "string" || !/^[a-f0-9]{40}$/i.test(value.headSha)) {
-    pushIssue(issues, "$.headSha", "invalid_commit_sha", "Head SHA must be a 40-character Git commit SHA.");
-  }
-  expectEnum(value.decision, isReviewDecisionValue, "$.decision", issues);
-  expectNonEmptyString(value.reason, "$.reason", issues);
-  if (typeof value.reason === "string" && value.reason.length > 1e3) {
-    pushIssue(issues, "$.reason", "string_too_long", "Review decision reason must not exceed 1000 characters.");
-  }
-  return issues.length === 0 ? { ok: true, value, issues: [] } : invalid(issues);
-}
-function isEvidenceKind(value) {
-  return EVIDENCE_KINDS.includes(value);
-}
-function hasPublicRankingLanguage(value) {
-  return RANKING_LANGUAGE_PATTERNS.some((pattern) => pattern.test(value));
-}
-function validateContributionAssessment(value) {
-  const issues = [];
-  if (!isRecord2(value)) {
-    return invalid([
-      {
-        path: "$",
-        code: "expected_object",
-        message: "Assessment must be an object."
-      }
-    ]);
-  }
-  expectLiteral(value.schemaVersion, ASSESSMENT_SCHEMA_VERSION, "$.schemaVersion", issues);
-  if (!rejectPublicScoreFields(value, "$", issues)) {
-    return invalid(issues);
-  }
-  validateContributor(value.contributor, "$.contributor", issues);
-  expectEnum(value.contributionType, isContributionType, "$.contributionType", issues);
-  expectPublicNarrativeText(value.affectedArea, "$.affectedArea", issues);
-  expectEnum(value.impactLevel, isImpactLevel, "$.impactLevel", issues);
-  expectPublicNarrativeText(value.evidenceSummary, "$.evidenceSummary", issues);
-  validateEvidenceRefs(value.evidenceRefs, "$.evidenceRefs", issues);
-  validateClaimEvidenceLinks(value.claimEvidenceLinks, value, issues);
-  expectPublicNarrativeText(value.suggestedBadge, "$.suggestedBadge", issues);
-  expectPublicNarrativeText(value.publicRecognitionText, "$.publicRecognitionText", issues);
-  expectConfidence(value.confidence, "$.confidence", issues);
-  expectEnum(value.maintainerApprovalStatus, isApprovalStatus, "$.maintainerApprovalStatus", issues);
-  validateDraftApprovalSnapshot(value.approvalSnapshot, value.maintainerApprovalStatus, issues);
-  validateSource(value.source, "$.source", issues);
-  if (issues.length > 0) {
-    return invalid(issues);
-  }
-  return {
-    ok: true,
-    value,
-    issues: []
-  };
-}
-function isClaimEvidenceField(value) {
-  return CLAIM_EVIDENCE_FIELDS.includes(value);
-}
-function validateClaimEvidenceLinks(value, assessment, issues) {
-  if (value === void 0) {
-    return;
-  }
-  if (!Array.isArray(value)) {
-    pushIssue(issues, "$.claimEvidenceLinks", "expected_array", "Claim evidence links must be an array.");
-    return;
-  }
-  const linksByField = /* @__PURE__ */ new Map();
-  value.forEach((link, index) => {
-    const path = `$.claimEvidenceLinks[${index}]`;
-    if (!isRecord2(link)) {
-      pushIssue(issues, path, "expected_object", "Claim evidence link must be an object.");
-      return;
-    }
-    if (typeof link.field !== "string" || !isClaimEvidenceField(link.field)) {
-      pushIssue(issues, `${path}.field`, "invalid_claim_field", "Claim evidence field is unknown.");
-      return;
-    }
-    expectNonEmptyString(link.text, `${path}.text`, issues);
-    if (typeof link.text === "string" && link.text.trim().length > 0) {
-      const texts = linksByField.get(link.field) ?? [];
-      texts.push(link.text);
-      linksByField.set(link.field, texts);
-    }
-    if (!Array.isArray(link.evidenceRefIndexes) || link.evidenceRefIndexes.length === 0) {
-      pushIssue(issues, `${path}.evidenceRefIndexes`, "empty_evidence_links", "A claim must link to at least one evidence reference.");
-      return;
-    }
-    const seen = /* @__PURE__ */ new Set();
-    link.evidenceRefIndexes.forEach((refIndex, refPosition) => {
-      const refPath = `${path}.evidenceRefIndexes[${refPosition}]`;
-      if (typeof refIndex !== "number" || !Number.isInteger(refIndex) || refIndex < 0 || !Array.isArray(assessment.evidenceRefs) || refIndex >= assessment.evidenceRefs.length) {
-        pushIssue(issues, refPath, "invalid_evidence_index", "Evidence reference index is invalid.");
-      } else if (seen.has(refIndex)) {
-        pushIssue(issues, refPath, "duplicate_evidence_index", "Evidence reference index is repeated.");
-      } else {
-        seen.add(refIndex);
-      }
-    });
-  });
-  for (const field of CLAIM_EVIDENCE_FIELDS) {
-    const texts = linksByField.get(field);
-    if (texts === void 0) {
-      pushIssue(issues, "$.claimEvidenceLinks", "missing_claim_field", `Claims must cover ${field}.`);
-    } else if (texts.join(" ") !== assessment[field]) {
-      pushIssue(issues, `$.${field}`, "claim_evidence_text_mismatch", `Claim evidence links must cover the complete ${field} text in order.`);
-    }
-  }
-}
-function validateDraftApprovalSnapshot(value, status, issues) {
-  if (value === void 0) {
-    return;
-  }
-  if (status !== "approved") {
-    pushIssue(issues, "$.approvalSnapshot", "invalid_approval_snapshot_status", "An approval snapshot requires maintainerApprovalStatus approved.");
-  }
-  if (!isRecord2(value)) {
-    pushIssue(issues, "$.approvalSnapshot", "expected_object", "Approval snapshot must be an object.");
-    return;
-  }
-  if (typeof value.contentSha256 !== "string" || !/^[0-9a-f]{64}$/.test(value.contentSha256)) {
-    pushIssue(issues, "$.approvalSnapshot.contentSha256", "invalid_digest", "Approval snapshot digest must be a lowercase SHA-256 hex string.");
-  }
-  expectIsoDateTime(value.recordedAt, "$.approvalSnapshot.recordedAt", issues);
-}
-function validateClarissimiConfig(value) {
-  const issues = [];
-  if (!isRecord2(value)) {
-    return invalid([
-      {
-        path: "$",
-        code: "expected_object",
-        message: "Clarissimi config must be a JSON object."
-      }
-    ]);
-  }
-  const provider = expectOptionalEnum(value.provider, CONFIG_PROVIDERS, "$.provider", issues);
-  const providerEndpoint = expectOptionalHttpUrl(value.providerEndpoint, "$.providerEndpoint", issues);
-  const providerEndpointTrust = expectOptionalEnum(value.providerEndpointTrust, CONFIG_PROVIDER_ENDPOINT_TRUST_VALUES, "$.providerEndpointTrust", issues);
-  const providerModel = expectOptionalNonEmptyString(value.providerModel, "$.providerModel", issues);
-  const providerThinking = expectOptionalEnum(value.providerThinking, CONFIG_PROVIDER_THINKING_VALUES, "$.providerThinking", issues);
-  const mode = expectOptionalEnum(value.mode, CONFIG_MODES, "$.mode", issues);
-  const markdownSummary = expectOptionalEnum(value.markdownSummary, CONFIG_MARKDOWN_SUMMARIES, "$.markdownSummary", issues);
-  const includeAutomationContributors = expectOptionalBoolean(value.includeAutomationContributors, "$.includeAutomationContributors", issues);
-  if (issues.length > 0) {
-    return invalid(issues);
-  }
-  const config = {};
-  if (provider !== void 0) {
-    config.provider = provider;
-  }
-  if (providerEndpoint !== void 0) {
-    config.providerEndpoint = providerEndpoint;
-  }
-  if (providerEndpointTrust !== void 0) {
-    config.providerEndpointTrust = providerEndpointTrust;
-  }
-  if (providerModel !== void 0) {
-    config.providerModel = providerModel;
-  }
-  if (providerThinking !== void 0) {
-    config.providerThinking = providerThinking;
-  }
-  if (mode !== void 0) {
-    config.mode = mode;
-  }
-  if (markdownSummary !== void 0) {
-    config.markdownSummary = markdownSummary;
-  }
-  if (includeAutomationContributors !== void 0) {
-    config.includeAutomationContributors = includeAutomationContributors;
-  }
-  return {
-    ok: true,
-    value: config,
-    issues: []
-  };
-}
-function validateContributorIdentity(value) {
-  const issues = [];
-  validateContributor(value, "$", issues);
-  return issues.length === 0 ? { ok: true, value, issues: [] } : invalid(issues);
-}
-function validateContributor(value, path, issues) {
-  if (!isRecord2(value)) {
-    pushIssue(issues, path, "expected_object", "Contributor must be an object.");
-    return;
-  }
-  expectLiteral(value.platform, "github", `${path}.platform`, issues);
-  expectNonEmptyString(value.id, `${path}.id`, issues);
-  expectNonEmptyString(value.login, `${path}.login`, issues);
-  expectGitHubProfileUrl(value.profileUrl, value.login, value.kind, `${path}.profileUrl`, issues);
-  if (value.kind !== void 0) {
-    expectEnum(value.kind, isContributorKind, `${path}.kind`, issues);
-  }
-}
-function expectGitHubProfileUrl(value, login, kind, path, issues) {
-  if (typeof value !== "string" || typeof login !== "string") {
-    expectUrl(value, path, issues);
-    return;
-  }
-  try {
-    const parsed = new URL(value);
-    const normalizedPath = decodeURIComponent(parsed.pathname).replace(/\/$/, "");
-    const expectedUserPath = `/${login}`.toLowerCase();
-    const expectedAppPath = `/apps/${login.replace(/\[bot\]$/i, "")}`.toLowerCase();
-    const validPath = normalizedPath.toLowerCase() === expectedUserPath || kind === "bot" && normalizedPath.toLowerCase() === expectedAppPath;
-    if (parsed.protocol !== "https:" || parsed.hostname.toLowerCase() !== "github.com" || parsed.port !== "" || parsed.username !== "" || parsed.password !== "" || parsed.search !== "" || parsed.hash !== "" || !validPath) {
-      pushIssue(issues, path, "invalid_github_profile_url", "GitHub contributor profile URL must match the contributor login.");
-    }
-  } catch {
-    pushIssue(issues, path, "invalid_url", "Value must be a valid URL.");
-  }
-}
-function validateEvidenceRefs(value, path, issues) {
-  if (!Array.isArray(value)) {
-    pushIssue(issues, path, "expected_array", "Evidence refs must be an array.");
-    return;
-  }
-  if (value.length === 0) {
-    pushIssue(issues, path, "empty_array", "At least one evidence ref is required.");
-    return;
-  }
-  value.forEach((entry, index) => {
-    const entryPath = `${path}[${index}]`;
-    if (!isRecord2(entry)) {
-      pushIssue(issues, entryPath, "expected_object", "Evidence ref must be an object.");
-      return;
-    }
-    expectEnum(entry.kind, isEvidenceKind, `${entryPath}.kind`, issues);
-    expectNonEmptyString(entry.id, `${entryPath}.id`, issues);
-    if (entry.url !== void 0) {
-      expectUrl(entry.url, `${entryPath}.url`, issues);
-    }
-    if (entry.title !== void 0) {
-      expectNonEmptyString(entry.title, `${entryPath}.title`, issues);
-    }
-    if (entry.excerpt !== void 0) {
-      expectNonEmptyString(entry.excerpt, `${entryPath}.excerpt`, issues);
-    }
-  });
-}
-function validateSource(value, path, issues) {
-  if (!isRecord2(value)) {
-    pushIssue(issues, path, "expected_object", "Source must be an object.");
-    return;
-  }
-  expectRepositoryName(value.repository, `${path}.repository`, issues);
-  expectLiteral(value.event, "merged_pull_request", `${path}.event`, issues);
-  expectPositiveInteger(value.pullRequestNumber, `${path}.pullRequestNumber`, issues);
-  if (value.mergedAt !== void 0) {
-    expectIsoDateTime(value.mergedAt, `${path}.mergedAt`, issues);
-  }
-}
-function expectPublicNarrativeText(value, path, issues) {
-  expectNonEmptyString(value, path, issues);
-  if (typeof value === "string" && hasPublicRankingLanguage(value)) {
-    pushIssue(issues, path, "public_ranking_language", "Public recognition fields must not contain contributor scoring or ranking language.");
-  }
-}
-function expectConfidence(value, path, issues) {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    pushIssue(issues, path, "expected_number", "Confidence must be a finite number.");
-    return;
-  }
-  if (value < 0 || value > 1) {
-    pushIssue(issues, path, "out_of_range", "Confidence must be between 0 and 1.");
-  }
-}
-function rejectPublicScoreFields(value, path, issues, depth = 0) {
-  if (depth > MAX_ASSESSMENT_NESTING_DEPTH) {
-    pushIssue(issues, path, "assessment_nesting_limit", "Assessment values must not be nested more than 64 levels below the root.");
-    return false;
-  }
-  if (Array.isArray(value)) {
-    for (const [index, entry] of value.entries()) {
-      if (!rejectPublicScoreFields(entry, `${path}[${index}]`, issues, depth + 1))
-        return false;
-    }
-    return true;
-  }
-  if (!isRecord2(value)) {
-    return true;
-  }
-  for (const [key, nestedValue] of Object.entries(value)) {
-    const fieldPath = `${path}.${key}`;
-    if (isPublicScoreFieldName(key)) {
-      pushIssue(issues, fieldPath, "public_score_field", "Assessment must not contain public score, rank, leaderboard, point, or contributor tier fields.");
-    }
-    if (!rejectPublicScoreFields(nestedValue, fieldPath, issues, depth + 1))
-      return false;
-  }
-  return true;
-}
-function normalizeFieldName(value) {
-  return value.replace(/[^A-Za-z0-9]+/g, "").toLowerCase();
-}
-function isPublicScoreFieldName(value) {
-  const normalized = normalizeFieldName(value);
-  return PUBLIC_SCORE_FIELD_NAMES.has(normalized) || PUBLIC_SCORE_FIELD_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
-}
-function expectEnum(value, guard, path, issues) {
-  if (typeof value !== "string" || !guard(value)) {
-    pushIssue(issues, path, "invalid_enum", "Value is not in the allowed set.");
-  }
-}
-function expectLiteral(value, expected, path, issues) {
-  if (value !== expected) {
-    pushIssue(issues, path, "invalid_literal", `Value must be ${expected}.`);
-  }
-}
-function expectNonEmptyString(value, path, issues) {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    pushIssue(issues, path, "empty_string", "Value must be a non-empty string.");
-  }
-}
-function expectOptionalNonEmptyString(value, path, issues) {
-  if (value === void 0) {
-    return void 0;
-  }
-  if (typeof value !== "string" || value.trim().length === 0) {
-    pushIssue(issues, path, "empty_string", "Value must be a non-empty string.");
-    return void 0;
-  }
-  return value;
-}
-function expectOptionalHttpUrl(value, path, issues) {
-  const normalized = expectOptionalNonEmptyString(value, path, issues);
-  if (normalized === void 0) {
-    return void 0;
-  }
-  try {
-    const parsed = new URL(normalized);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      pushIssue(issues, path, "invalid_url_protocol", "Value must be an HTTP(S) URL.");
-      return void 0;
-    }
-  } catch {
-    pushIssue(issues, path, "invalid_url", "Value must be a valid HTTP(S) URL.");
-    return void 0;
-  }
-  return normalized;
-}
-function expectOptionalEnum(value, allowedValues, path, issues) {
-  if (value === void 0) {
-    return void 0;
-  }
-  const selected = allowedValues.find((candidate) => candidate === value);
-  if (selected === void 0) {
-    pushIssue(issues, path, "invalid_enum", `Allowed values: ${allowedValues.join(", ")}.`);
-    return void 0;
-  }
-  return selected;
-}
-function expectOptionalBoolean(value, path, issues) {
-  if (value === void 0) {
-    return void 0;
-  }
-  if (typeof value !== "boolean") {
-    pushIssue(issues, path, "expected_boolean", "Value must be a boolean.");
-    return void 0;
-  }
-  return value;
-}
-function expectUrl(value, path, issues) {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    pushIssue(issues, path, "invalid_url", "Value must be a non-empty URL string.");
-    return;
-  }
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== "https:") {
-      pushIssue(issues, path, "invalid_url_protocol", "URL must use https.");
-    }
-  } catch {
-    pushIssue(issues, path, "invalid_url", "Value must be a valid URL.");
-  }
-}
-function expectRepositoryName(value, path, issues) {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)) {
-    pushIssue(issues, path, "invalid_repository", "Repository must use owner/name format.");
-  }
-}
-function expectPositiveInteger(value, path, issues) {
-  if (!Number.isInteger(value) || typeof value !== "number" || value <= 0) {
-    pushIssue(issues, path, "invalid_integer", "Value must be a positive integer.");
-  }
-}
-function expectIsoDateTime(value, path, issues) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString() !== value) {
-    pushIssue(issues, path, "invalid_datetime", "Value must be a canonical RFC 3339 UTC date time with milliseconds.");
-  }
-}
-function isRecord2(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function pushIssue(issues, path, code, message) {
-  issues.push({ path, code, message });
-}
-function invalid(issues) {
-  return {
-    ok: false,
-    issues
-  };
 }
 
 // packages/core/dist/hints.js
@@ -3793,7 +3808,7 @@ function randomOption(value) {
   };
 }
 function defaultSleep(milliseconds) {
-  return new Promise((resolve4) => setTimeout(resolve4, milliseconds));
+  return new Promise((resolve5) => setTimeout(resolve5, milliseconds));
 }
 function expectString3(value, field) {
   if (typeof value !== "string" || value.trim().length === 0) {
@@ -3815,8 +3830,8 @@ function isRecord4(value) {
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 var MAX_ACTION_JSON_BYTES = 32 * 1024 * 1024;
-async function readActionJsonFile(path) {
-  const text = await readBoundedJsonText(path);
+async function readActionJsonFile(path, maxBytes = MAX_ACTION_JSON_BYTES) {
+  const text = await readActionInputText(path, maxBytes);
   try {
     return JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch (error) {
@@ -3827,12 +3842,12 @@ async function readActionJsonFile(path) {
     throw new SyntaxError(`Invalid JSON in Action input${detail}.`);
   }
 }
-async function readBoundedJsonText(path) {
+async function readActionInputText(path, maxBytes = MAX_ACTION_JSON_BYTES) {
   const file = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.size > MAX_ACTION_JSON_BYTES) {
-      throw new Error("Action JSON input must be a regular file of at most 32 MiB.");
+    if (!info.isFile() || info.size > maxBytes) {
+      throw new Error(maxBytes === MAX_ACTION_JSON_BYTES ? "Action JSON input must be a regular file of at most 32 MiB." : `Action input must be a regular file of at most ${maxBytes / 1024} KiB.`);
     }
     const buffer = Buffer.alloc(info.size + 1);
     let offset = 0;
@@ -4731,6 +4746,11 @@ function toStaticContributionRecord(record) {
   };
 }
 
+// packages/renderers/dist/html.js
+function escapeHtml(value) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+
 // packages/renderers/dist/analytics.js
 var DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1e3;
 
@@ -4759,6 +4779,115 @@ function renderPreparedDerivedOutputs(records, markdownOptions) {
     contributorsMarkdown: renderContributorProfilesMarkdown(profiles, markdownOptions),
     staticDataJson: renderStaticContributionsJsonFromPublicRecords(displayedRecords, profiles)
   };
+}
+
+// packages/renderers/dist/release-notes.js
+function buildScopedReleaseNotesDocument(ledgers, window) {
+  const selection = ledgers.map(({ repository, pullRequests }) => ({
+    repository,
+    pullRequests: [...pullRequests].sort((left, right) => left - right)
+  })).sort((left, right) => compareDeterministically(left.repository, right.repository));
+  const selected = new Map(selection.map(({ repository, pullRequests }) => [repository, new Set(pullRequests)]));
+  return {
+    schemaVersion: "clarissimi.release-notes/v2",
+    repositories: selection.map(({ repository }) => repository),
+    selection,
+    window: window ?? null,
+    ...collectReleaseNotes(ledgers, window === void 0 ? (mergedAt) => mergedAt ?? null : selectMergeDates(window), selected)
+  };
+}
+function selectMergeDates(window) {
+  const start = Date.parse(window.from);
+  const end = Date.parse(window.until);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end)
+    throw new RendererValidationError("Release notes require an increasing merge-date range.", [
+      {
+        path: "$.window",
+        code: "invalid_release_window",
+        message: "The start must precede the end date."
+      }
+    ]);
+  return (mergedAt) => {
+    if (mergedAt === void 0)
+      return void 0;
+    const timestamp = Date.parse(mergedAt);
+    return timestamp < start || timestamp >= end ? void 0 : mergedAt;
+  };
+}
+function collectReleaseNotes(ledgers, pickMergeDate, selected) {
+  const entries = /* @__PURE__ */ new Map();
+  const undated = [];
+  for (const { repository, ledger } of ledgers) {
+    for (const record of ledger.append([])) {
+      if (record.source.repository.toLowerCase() !== repository.toLowerCase())
+        continue;
+      const { pullRequestNumber } = record.source;
+      if (selected !== void 0 && !selected.get(repository)?.has(pullRequestNumber))
+        continue;
+      const identity = { repository, pullRequestNumber, login: record.contributor.login };
+      const mergedAt = pickMergeDate(record.source.mergedAt);
+      if (mergedAt === void 0) {
+        if (record.source.mergedAt === void 0)
+          undated.push(identity);
+        continue;
+      }
+      const evidenceLinks = /* @__PURE__ */ new Set();
+      for (const { url } of record.evidenceRefs) {
+        if (url !== void 0)
+          evidenceLinks.add(normalizeSafeHttpsUrl(url, "$.evidenceRefs[].url", "Markdown"));
+      }
+      const notes = entries.get(record.contributionType) ?? [];
+      notes.push({
+        ...identity,
+        mergedAt,
+        publicRecognitionText: record.publicRecognitionText,
+        evidenceLinks: [...evidenceLinks]
+      });
+      entries.set(record.contributionType, notes);
+    }
+  }
+  return {
+    groups: Array.from(entries, ([contributionType, notes]) => ({
+      contributionType,
+      entries: notes.sort(compareIdentity)
+    })).sort((left, right) => compareDeterministically(left.contributionType, right.contributionType)),
+    undated: undated.sort(compareIdentity)
+  };
+}
+function renderReleaseNotesMarkdown(document) {
+  const lines = ["# Release acknowledgments", ""];
+  if ("selection" in document) {
+    const prs = document.selection.flatMap(({ repository, pullRequests }) => pullRequests.map((number) => literalMarkdown(`${repository}#${number}`)));
+    lines.push(`Selected pull requests: ${prs.join(", ")}.`, "");
+  }
+  if (document.window !== null)
+    lines.push(`Merge dates (UTC): ${literalMarkdown(document.window.from)} through ${literalMarkdown(document.window.until)} (exclusive).`, "");
+  if (document.groups.length === 0)
+    lines.push("selection" in document ? "No approved recognition for the selected pull requests." : "No approved recognition in this period.", "");
+  for (const { contributionType, entries } of document.groups) {
+    lines.push(`## ${escapeMarkdown(contributionType)}`, "");
+    for (const entry of entries) {
+      const links = entry.evidenceLinks.map((url, index) => `[Evidence ${index + 1}](${normalizeMarkdownLinkDestination(url, "$.evidenceLinks[]")})`);
+      lines.push(`- ${renderIdentity(entry)} \u2014 ${literalMarkdown(entry.publicRecognitionText)}${links.length === 0 ? "" : ` ${links.join(" \xB7 ")}`}`);
+    }
+    lines.push("");
+  }
+  if (document.undated.length > 0) {
+    lines.push("## Records without a merge date", "", "Omitted from the selected period:", "");
+    for (const entry of document.undated)
+      lines.push(`- ${renderIdentity(entry)}`);
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+function compareIdentity(left, right) {
+  return compareDeterministically(left.repository, right.repository) || left.pullRequestNumber - right.pullRequestNumber || compareDeterministically(left.login, right.login);
+}
+function renderIdentity({ repository, pullRequestNumber, login }) {
+  return `${literalMarkdown(login)} (${literalMarkdown(repository)}#${pullRequestNumber})`;
+}
+function literalMarkdown(value) {
+  return escapeHtml(escapeMarkdown(value.replace(/\s+/g, " ").trim()));
 }
 
 // packages/action/dist/summary.js
@@ -4804,44 +4933,50 @@ function requireEnvInput(value, name) {
 }
 
 // packages/action/dist/path-security.js
-async function resolveActionSummaryPath(env) {
-  const inputPath = readEnvInput(env.INPUT_SUMMARY_PATH);
+async function resolveActionSummaryPath(env, inputName = "INPUT_SUMMARY_PATH") {
+  const inputPath = readEnvInput(env[inputName]);
   if (inputPath === void 0) {
     return void 0;
   }
   if (isAbsolute3(inputPath)) {
-    throw new ActionUsageError("INPUT_SUMMARY_PATH must be a relative path inside GITHUB_WORKSPACE.");
+    throw new ActionUsageError(`${inputName} must be a relative path inside GITHUB_WORKSPACE.`);
   }
   const workspace = resolve(readEnvInput(env.GITHUB_WORKSPACE) ?? process.cwd());
   const resolvedPath = resolve(workspace, inputPath);
   if (!isPathInside(workspace, resolvedPath)) {
-    throw new ActionUsageError("INPUT_SUMMARY_PATH must stay inside GITHUB_WORKSPACE.");
+    throw new ActionUsageError(`${inputName} must stay inside GITHUB_WORKSPACE.`);
   }
   const overlapsRecognitionOutput = Object.values(RENDERED_OUTPUT_PATHS).some((path) => relative2(resolve(workspace, path), resolvedPath).length === 0);
   if (overlapsRecognitionOutput || isPathInside(resolve(workspace, DRAFTS_DIR_PATH), resolvedPath)) {
-    throw new ActionUsageError("INPUT_SUMMARY_PATH must not overwrite Clarissimi recognition outputs or draft inbox files.");
+    throw new ActionUsageError(`${inputName} must not overwrite Clarissimi recognition outputs or draft inbox files.`);
   }
+  await checkActionWorkspaceFile(workspace, resolvedPath, inputName);
+  return resolvedPath;
+}
+async function checkActionWorkspaceFile(workspace, resolvedPath, inputName) {
+  if (!isPathInside(workspace, resolvedPath))
+    throw new ActionUsageError(`${inputName} must stay inside GITHUB_WORKSPACE.`);
   const workspaceRoot = await realpath2(workspace);
   let currentPath = workspaceRoot;
   const relativePath = relative2(workspace, resolvedPath);
   const segments = relativePath.split(/[\\/]+/).filter((value) => value.length > 0);
   if (segments.length === 0) {
-    throw new ActionUsageError("INPUT_SUMMARY_PATH must point to a file inside GITHUB_WORKSPACE.");
+    throw new ActionUsageError(`${inputName} must point to a file inside GITHUB_WORKSPACE.`);
   }
   for (const [index, segment] of segments.entries()) {
     currentPath = join3(currentPath, segment);
     try {
       const stats = await lstat2(currentPath);
       if (stats.isSymbolicLink() || stats.isFile() && stats.nlink > 1) {
-        throw new ActionUsageError("INPUT_SUMMARY_PATH must not traverse symbolic links, junctions, or hard links.");
+        throw new ActionUsageError(`${inputName} must not traverse symbolic links, junctions, or hard links.`);
       }
       const isDestination = index === segments.length - 1;
       if (isDestination ? !stats.isFile() : !stats.isDirectory()) {
-        throw new ActionUsageError("INPUT_SUMMARY_PATH must point to a file whose parent paths are directories.");
+        throw new ActionUsageError(`${inputName} must point to a file whose parent paths are directories.`);
       }
       const resolvedCurrentPath = await realpath2(currentPath);
       if (!isPathInside(workspaceRoot, resolvedCurrentPath)) {
-        throw new ActionUsageError("INPUT_SUMMARY_PATH must stay inside GITHUB_WORKSPACE.");
+        throw new ActionUsageError(`${inputName} must stay inside GITHUB_WORKSPACE.`);
       }
     } catch (error) {
       if (isNodeError2(error) && error.code === "ENOENT") {
@@ -4850,7 +4985,6 @@ async function resolveActionSummaryPath(env) {
       throw error;
     }
   }
-  return resolvedPath;
 }
 function isPathInside(basePath, targetPath) {
   const relativePath = relative2(basePath, targetPath);
@@ -5091,8 +5225,8 @@ function assertClarissimiOutputPath(path) {
 }
 
 // packages/action/dist/run.js
-import { readFile as readFile3, realpath as realpath4 } from "node:fs/promises";
-import { isAbsolute as isAbsolute6, join as join7, resolve as resolve3 } from "node:path";
+import { readFile as readFile3, realpath as realpath5 } from "node:fs/promises";
+import { isAbsolute as isAbsolute7, join as join8, resolve as resolve4 } from "node:path";
 import { tmpdir as tmpdir2 } from "node:os";
 
 // packages/providers/dist/claim-evidence-ranges.js
@@ -5632,7 +5766,7 @@ function isPublicNetworkAddress(address) {
   return !subnets.some(({ network, prefix }) => isInSubnet(numeric, network, prefix, bits));
 }
 async function executePinnedRequest(options, body, signal, pinned) {
-  return await new Promise((resolve4, reject) => {
+  return await new Promise((resolve5, reject) => {
     const request = (options.protocol === "https:" ? httpsRequest : httpRequest)({
       hostname: options.hostname,
       family: options.family,
@@ -5661,7 +5795,7 @@ async function executePinnedRequest(options, body, signal, pinned) {
       }
       const hasNoBody = status === 204 || status === 205 || status === 304;
       const stream = hasNoBody ? null : Readable.toWeb(response);
-      resolve4(new Response(stream, { status, headers }));
+      resolve5(new Response(stream, { status, headers }));
     });
     request.once("socket", (socket) => {
       socket.once("connect", () => {
@@ -6401,6 +6535,10 @@ function assignOptional5(target, key, value) {
   }
 }
 
+// packages/action/dist/release-report.js
+import { lstat as lstat5, mkdir as mkdir5, realpath as realpath4, writeFile as writeFile4 } from "node:fs/promises";
+import { dirname as dirname5, isAbsolute as isAbsolute6, join as join7, relative as relative3, resolve as resolve3 } from "node:path";
+
 // packages/action/dist/output.js
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir as mkdir4, writeFile as writeFile3 } from "node:fs/promises";
@@ -6452,6 +6590,16 @@ async function writeGitHubOutputs(outputPath, summary, summaryJsonPath) {
       "gate-reason": summary.gateReason
     });
   }
+  if (summary.mode === "release-report") {
+    Object.assign(outputs, {
+      "release-ledger-status": summary.ledgerStatus,
+      "release-included-pr-count": summary.releaseIncludedPullRequests.length,
+      "release-pending-pr-count": summary.releasePendingPullRequests.length,
+      "release-unknown-pr-count": summary.releaseUnknownPullRequests.length,
+      "release-approved-record-count": summary.releaseApprovedRecords,
+      ...summary.releaseNotesPath === void 0 ? {} : { "release-notes-path": summary.releaseNotesPath }
+    });
+  }
   const lines = Object.entries(outputs).map(([name, value]) => encodeGitHubOutput(name, String(value)));
   await appendFile(outputPath, `${lines.join("\n")}
 `, "utf8");
@@ -6472,9 +6620,12 @@ async function writeActionSummaryJson(summaryJsonPath, summary) {
   }
   await mkdir4(dirname4(summaryJsonPath), { recursive: true });
   await writeFile3(summaryJsonPath, `${JSON.stringify(summary, null, 2)}
-`, "utf8");
+`, {
+    encoding: "utf8",
+    ...summary.mode === "release-report" ? { flag: "wx", mode: 384 } : {}
+  });
 }
-async function writeGitHubStepSummary(summaryPath, summary) {
+async function writeGitHubStepSummary(summaryPath, summary, releaseNotes) {
   if (summaryPath === void 0 || summaryPath.trim().length === 0) {
     return;
   }
@@ -6499,6 +6650,9 @@ async function writeGitHubStepSummary(summaryPath, summary) {
   if (summary.mode === "gate") {
     rows.push(["Gate mode", summary.gateMode], ["Gate passed", String(summary.gatePassed)], ["Gate decision", summary.gateDecision ?? "none"], ["Gate reason", summary.gateReason]);
   }
+  if (summary.mode === "release-report") {
+    rows.push(["Release ledger", summary.ledgerStatus], ["Included PRs", String(summary.releaseIncludedPullRequests.length)], ["Pending PRs", String(summary.releasePendingPullRequests.length)], ["Unknown PRs", String(summary.releaseUnknownPullRequests.length)], ["Approved records", String(summary.releaseApprovedRecords)]);
+  }
   if (summary.mode === "dry-run" && summary.skippedReason !== void 0) {
     rows.push(["Skipped reason", summary.skippedReason]);
   }
@@ -6510,7 +6664,10 @@ async function writeGitHubStepSummary(summaryPath, summary) {
     ...rows.map(([field, value]) => `| ${escapeMarkdownTableCell(field)} | ${escapeMarkdownTableCell(value)} |`),
     ""
   ].join("\n");
-  await appendFile(summaryPath, markdown, "utf8");
+  const releaseSection = releaseNotes === void 0 ? "" : Buffer.byteLength(releaseNotes) + Buffer.byteLength(markdown) < 1024 * 1024 ? `
+${releaseNotes}
+` : "\nAcknowledgments exceed the step summary size limit. Use the Markdown artifact to read them.\n";
+  await appendFile(summaryPath, markdown + releaseSection, "utf8");
 }
 var MAX_PROVIDER_FAILURE_ISSUES = 8;
 var MAX_PROVIDER_FAILURE_FIELD_LENGTH = 120;
@@ -6544,6 +6701,127 @@ function boundedProviderFailureField(value) {
 }
 function escapeMarkdownTableCell(value) {
   return value.replaceAll("|", "\\|").replaceAll("\n", " ");
+}
+
+// packages/action/dist/release-report.js
+async function runActionReleaseReport(env, io) {
+  if (readEnvInput(env.INPUT_EVENT_PATH) !== void 0 || readEnvInput(env.INPUT_GITHUB_FIXTURE) !== void 0 || (readEnvInput(env.INPUT_COMMENT_MODE) ?? "none") !== "none")
+    throw new ActionUsageError("release-report accepts release-scope-path and supports only comment-mode none.");
+  const repository = env.GITHUB_REPOSITORY?.toLowerCase();
+  if (!isGitHubRepository(repository))
+    throw new ActionUsageError("release-report requires GITHUB_REPOSITORY in owner/name form.");
+  const workspace = resolve3(readEnvInput(env.GITHUB_WORKSPACE) ?? process.cwd());
+  const pullRequests = await readSingleRepositoryScope(workspace, repository, env.INPUT_RELEASE_SCOPE_PATH);
+  const summaryPath = await resolveReportOutput(env, workspace, "INPUT_SUMMARY_PATH", ".json");
+  const notesPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_NOTES_PATH", ".md");
+  const report = await readReleaseAcknowledgments(workspace, repository, pullRequests);
+  const markdown = report.status === "valid" ? report.markdown : void 0;
+  if (markdown !== void 0 && notesPath !== void 0) {
+    await mkdir5(dirname5(notesPath), { recursive: true });
+    await writeFile4(notesPath, markdown, { encoding: "utf8", flag: "wx", mode: 384 });
+  }
+  const summary = {
+    ok: report.status === "valid",
+    mode: "release-report",
+    inputSource: "release_scope",
+    draftCount: 0,
+    proposedEntryCount: 0,
+    skippedEntryCount: 0,
+    approvalStatus: null,
+    redactionMatchCount: 0,
+    publicOutputsRendered: report.status === "valid",
+    ledgerStatus: report.status,
+    releaseIncludedPullRequests: report.status === "valid" ? report.included : [],
+    releasePendingPullRequests: report.status === "valid" ? report.pending : [],
+    releaseUnknownPullRequests: report.status === "valid" ? [] : pullRequests,
+    releaseApprovedRecords: report.status === "valid" ? report.recordCount : 0,
+    ...report.status === "valid" && notesPath !== void 0 ? { releaseNotesPath: notesPath } : {}
+  };
+  await writeActionSummaryJson(summaryPath, summary);
+  await writeGitHubOutputs(env.GITHUB_OUTPUT, summary, summaryPath);
+  await writeGitHubStepSummary(env.GITHUB_STEP_SUMMARY, summary, markdown);
+  io.stdout(`${JSON.stringify(summary, null, 2)}
+`);
+  if (report.status === "valid")
+    return 0;
+  io.stderr(`The canonical contribution ledger is ${report.status}. Release recognition could not be verified.
+`);
+  return 4;
+}
+async function readSingleRepositoryScope(workspace, repository, value) {
+  const name = "INPUT_RELEASE_SCOPE_PATH";
+  const input = readEnvInput(value);
+  if (input === void 0 || isAbsolute6(input) || !input.toLowerCase().endsWith(".json") || !isPortablePath(input))
+    throw new ActionUsageError(`${name} must be a workspace-relative JSON file.`);
+  const path = resolve3(workspace, input);
+  if (isPathInside(join7(workspace, ".git"), path))
+    throw new ActionUsageError(`${name} must stay outside Git metadata.`);
+  await checkActionWorkspaceFile(workspace, path, name);
+  let data;
+  try {
+    data = await readActionJsonFile(path, 256 * 1024);
+  } catch {
+    throw new ActionUsageError("Release scope must be a readable JSON file of at most 256 KiB.");
+  }
+  if (!isObject(data) || data.schemaVersion !== RELEASE_SCOPE_SCHEMA || !Array.isArray(data.repositories) || data.repositories.length !== 1)
+    throw new ActionUsageError("Use clarissimi.release-scope/v1 with exactly one repository in release-report.");
+  const entry = data.repositories[0];
+  if (!isObject(entry) || !isGitHubRepository(entry.repository) || entry.repository.toLowerCase() !== repository || typeof entry.path !== "string" || !entry.path.trim() || !isPortablePath(entry.path) || !Array.isArray(entry.pullRequests) || !isPullRequestSelection(entry.pullRequests))
+    throw new ActionUsageError("The release scope must select 1 to 25 unique PRs in GITHUB_REPOSITORY.");
+  const root = await realpath4(workspace);
+  const checkout = await realpath4(resolve3(dirname5(path), entry.path)).catch(() => void 0);
+  if (checkout === void 0 || relative3(root, checkout) !== "")
+    throw new ActionUsageError("The release scope checkout must resolve to GITHUB_WORKSPACE.");
+  return [...entry.pullRequests].sort((left, right) => left - right);
+}
+async function resolveReportOutput(env, workspace, name, extension) {
+  const input = readEnvInput(env[name]);
+  if (input === void 0)
+    return void 0;
+  if (!isPortablePath(input) || !input.toLowerCase().endsWith(extension))
+    throw new ActionUsageError(`${name} must name a new ${extension} file.`);
+  const path = await resolveActionSummaryPath(env, name);
+  if (path === void 0)
+    return void 0;
+  if (isPathInside(join7(workspace, ".git"), path) || [env.GITHUB_OUTPUT, env.GITHUB_STEP_SUMMARY].some((output) => output !== void 0 && relative3(resolve3(output), path) === ""))
+    throw new ActionUsageError(`${name} must be separate from Git metadata and runner output files.`);
+  try {
+    await lstat5(path);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return path;
+    throw error;
+  }
+  throw new ActionUsageError(`${name} must name a new ${extension} file.`);
+}
+async function readReleaseAcknowledgments(workspace, repository, pullRequests) {
+  try {
+    const path = join7(workspace, CONTRIBUTIONS_JSONL_PATH);
+    await checkActionWorkspaceFile(workspace, path, "Canonical contribution ledger");
+    const ledger = IndexedContributionLedger.parse(await readActionInputText(path));
+    const document = buildScopedReleaseNotesDocument([{ repository, ledger, pullRequests }]);
+    const records = document.groups.flatMap(({ entries }) => entries);
+    const credited = new Set(records.map(({ pullRequestNumber }) => pullRequestNumber));
+    return {
+      status: "valid",
+      included: pullRequests.filter((number) => credited.has(number)),
+      pending: pullRequests.filter((number) => !credited.has(number)),
+      recordCount: records.length,
+      markdown: renderReleaseNotesMarkdown(document)
+    };
+  } catch (error) {
+    if (error instanceof RendererValidationError)
+      return { status: "invalid" };
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return { status: "missing" };
+    return { status: "unreadable" };
+  }
+}
+function isPortablePath(value) {
+  return !/[:\r\n\0]/.test(value) && (process.platform === "win32" || !value.includes("\\"));
+}
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 // packages/action/dist/run.js
@@ -6770,7 +7048,7 @@ function validateSourceCommentInput(input) {
   }
 }
 async function readExistingRecognitionRecords(repositoryDir) {
-  const ledgerPath = join7(repositoryDir, CONTRIBUTIONS_JSONL_PATH);
+  const ledgerPath = join8(repositoryDir, CONTRIBUTIONS_JSONL_PATH);
   try {
     return IndexedContributionLedger.parse(await readFile3(ledgerPath, "utf8"));
   } catch (error) {
@@ -6789,6 +7067,8 @@ async function runActionFromEnvironment(env, io, runtime = {}) {
     const githubFixturePath = readEnvInput(env.INPUT_GITHUB_FIXTURE);
     const modeInput = readEnvInput(env.INPUT_MODE);
     const explicitMode = modeInput === void 0 ? void 0 : normalizeActionMode(modeInput);
+    if (explicitMode === "release-report")
+      return await runActionReleaseReport(env, io);
     const fallbackEventPath = githubFixturePath === void 0 && explicitMode !== "promote-draft" ? readEnvInput(env.GITHUB_EVENT_PATH) : void 0;
     const summaryJsonPath = await resolveActionSummaryPath(env);
     const config = explicitMode === "promote-draft" || explicitMode === "gate" ? {} : await loadActionConfigFromEnvironment(env);
@@ -6891,7 +7171,7 @@ function buildActionCommitInput(input, env, runtime) {
     ...input,
     mode: "commit",
     repositoryDir: readEnvInput(env.GITHUB_WORKSPACE) ?? process.cwd(),
-    stagingDir: readEnvInput(env.INPUT_STAGING_DIR) ?? join7(readEnvInput(env.RUNNER_TEMP) ?? tmpdir2(), "clarissimi-commit"),
+    stagingDir: readEnvInput(env.INPUT_STAGING_DIR) ?? join8(readEnvInput(env.RUNNER_TEMP) ?? tmpdir2(), "clarissimi-commit"),
     targetBranch: readEnvInput(env.INPUT_BASE_BRANCH) ?? "main",
     liveGitHubClient: runtime.liveGitHubClient ?? createGitHubApiClient(clientOptions)
   };
@@ -6927,7 +7207,7 @@ function buildActionWriteInput(input, env, runtime, mode) {
       ...input,
       mode,
       repositoryDir: readEnvInput(env.GITHUB_WORKSPACE) ?? process.cwd(),
-      stagingDir: readEnvInput(env.INPUT_STAGING_DIR) ?? join7(readEnvInput(env.RUNNER_TEMP) ?? tmpdir2(), "clarissimi-propose"),
+      stagingDir: readEnvInput(env.INPUT_STAGING_DIR) ?? join8(readEnvInput(env.RUNNER_TEMP) ?? tmpdir2(), "clarissimi-propose"),
       baseBranch: readEnvInput(env.INPUT_BASE_BRANCH) ?? "main",
       pullRequestClient,
       commentMode,
@@ -6944,7 +7224,7 @@ function buildActionWriteInput(input, env, runtime, mode) {
       draftPath: resolvePromoteDraftPath(env),
       allowLegacyApproval: parseLegacyApprovalInput(env.INPUT_ALLOW_LEGACY_APPROVAL),
       repositoryDir: readEnvInput(env.GITHUB_WORKSPACE) ?? process.cwd(),
-      stagingDir: readEnvInput(env.INPUT_STAGING_DIR) ?? join7(readEnvInput(env.RUNNER_TEMP) ?? tmpdir2(), "clarissimi-promote-draft"),
+      stagingDir: readEnvInput(env.INPUT_STAGING_DIR) ?? join8(readEnvInput(env.RUNNER_TEMP) ?? tmpdir2(), "clarissimi-promote-draft"),
       baseBranch: readEnvInput(env.INPUT_BASE_BRANCH) ?? "main",
       pullRequestClient,
       commentMode,
@@ -6961,7 +7241,7 @@ function buildActionWriteInput(input, env, runtime, mode) {
     ...input,
     mode,
     repositoryDir: readEnvInput(env.GITHUB_WORKSPACE) ?? process.cwd(),
-    stagingDir: readEnvInput(env.INPUT_STAGING_DIR) ?? join7(readEnvInput(env.RUNNER_TEMP) ?? tmpdir2(), "clarissimi-stage-draft"),
+    stagingDir: readEnvInput(env.INPUT_STAGING_DIR) ?? join8(readEnvInput(env.RUNNER_TEMP) ?? tmpdir2(), "clarissimi-stage-draft"),
     baseBranch: readEnvInput(env.INPUT_BASE_BRANCH) ?? "main",
     pullRequestClient,
     commentMode,
@@ -6985,12 +7265,12 @@ function resolvePromoteDraftPath(env) {
   if (inputPath === void 0) {
     throw new ActionUsageError("INPUT_DRAFT_PATH is required for promote-draft mode.");
   }
-  if (isAbsolute6(inputPath)) {
+  if (isAbsolute7(inputPath)) {
     throw new ActionUsageError("INPUT_DRAFT_PATH must be relative to GITHUB_WORKSPACE.");
   }
-  const workspace = resolve3(readEnvInput(env.GITHUB_WORKSPACE) ?? process.cwd());
-  const draftsRoot = resolve3(workspace, ".clarissimi", "drafts");
-  const resolvedPath = resolve3(workspace, inputPath);
+  const workspace = resolve4(readEnvInput(env.GITHUB_WORKSPACE) ?? process.cwd());
+  const draftsRoot = resolve4(workspace, ".clarissimi", "drafts");
+  const resolvedPath = resolve4(workspace, inputPath);
   if (!isPathInside(draftsRoot, resolvedPath) || resolvedPath === draftsRoot) {
     throw new ActionUsageError("INPUT_DRAFT_PATH must point inside .clarissimi/drafts/.");
   }
@@ -7005,9 +7285,9 @@ async function readApprovedDraft(path, repositoryDir, allowLegacyApproval) {
   let realRepositoryDir;
   try {
     [realDraftPath, realDraftsRoot, realRepositoryDir] = await Promise.all([
-      realpath4(path),
-      realpath4(join7(repositoryDir, ".clarissimi", "drafts")),
-      realpath4(repositoryDir)
+      realpath5(path),
+      realpath5(join8(repositoryDir, ".clarissimi", "drafts")),
+      realpath5(repositoryDir)
     ]);
   } catch {
     throw new Error("Unable to resolve the approved Clarissimi draft path.");

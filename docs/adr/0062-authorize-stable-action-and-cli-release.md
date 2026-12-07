@@ -90,6 +90,14 @@ ships that provider adapter from Action release `v1.8.0` under a fresh npm versi
 keeps the existing CLI and data contracts and follows the same staged publishing and maintainer
 approval gates.
 
+## Compatible 1.20.0 Candidate
+
+On 2026-12-08, Action `v1.20.0` and standalone CLI `clarissimi@1.20.0` are selected for the
+accumulated v1.9 through v1.20 release recognition work. The Action supports read-only PR-scoped
+reports and pinned baselines. The CLI adds confirmed tag scopes, resumable candidate planning,
+offline report policies, verified handoffs, and repeatable release draft composition.
+The exact-source publication gates and npm maintainer approval continue to apply.
+
 ## Consequences
 
 Action consumers gain a stable major contract, and CLI consumers gain an explicit `1.x` compatibility

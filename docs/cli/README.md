@@ -157,6 +157,19 @@ candidate details, PRs outside the batch, and the scope/plan file pairs. Stage a
 passing its part's `scopePath` and `planPath` to `release-plan --scope ... --from-plan ...`
 with `--repo` and `--candidate`. The original scope part and its new v1 plan are used together.
 
+To checkpoint completed GitHub lookups, add `--plan-progress` to the batch. After an interruption,
+use the same confirmation files, batch, and checkpoint with `--resume`. Supply a new output
+directory if the original already exists.
+
+```sh
+clarissimi release-plan --confirmed confirmed/confirmed.json --out-dir plan-batch-1 --plan-progress local/plan-batch-1.json
+clarissimi release-plan --confirmed confirmed/confirmed.json --out-dir plan-batch-1-resumed --plan-progress local/plan-batch-1.json --resume
+```
+
+Resume retries missing, partial, and unavailable lookups and rereads the local ledger and inbox.
+Staging always rechecks live GitHub evidence. For a fresh candidate plan, omit the checkpoint
+or choose a new file.
+
 Combine split scopes or multiple checkouts by repeating `--confirmed`:
 
 ```sh
@@ -332,7 +345,7 @@ are read separately. If the result is unstable, rerun after the write completes.
 - `clarissimi render-page --out-dir <path>`
 - `clarissimi export-all-contributors --out <proposal.json>`
 - `clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...]`
-- `clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>]`
+- `clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>] [--plan-progress <path> [--resume]]`
 - Release staging accepts `--progress <path> [--resume [--retry-provider]]`.
 - `clarissimi release-notes --scope <path> (--from <date> --until <date> | --scope-prs [--from <date> --until <date>]) --out <notes.md|notes.json>`
 - `clarissimi workspace-status --repo <path> [--repo <path> ...] [--consistent]`

@@ -148,6 +148,20 @@ The index identifies unqueried PRs and unavailable or partial lookups. Each chec
 part has its own v1 plan with the original scope path. Staging still verifies current
 eligibility and evidence through the existing `--scope` and `--from-plan` flow.
 
+Release planning's read-only inventory uses the same streaming ledger validator. It retains
+the identity index and record count without retaining approval text or evidence records.
+It uses the existing workspace observation and writer lock checks. Staging still validates
+the ledger under its existing write lock before committing drafts.
+
+With `--plan-progress`, confirmed planning checkpoints completed GitHub lookups in a separate
+`clarissimi.confirmed-release-plan-progress/v1` file. Its fingerprint binds the confirmation
+manifests, resolved checkouts, and selected batch. Each checkpoint stores only bounded candidate
+identifiers, roles, evidence references, and selection tokens. Missing, partial, and unavailable
+lookups are retried on `--resume`. The local recognition states are projected again from the
+current ledger and inbox. Staging rechecks live evidence and the existing selection tokens.
+Each checkpoint uses a short file lock and atomic replacement. No lock is held during network
+reads. The existing confirmed index, v1 part plans, and draft-staging progress retain their formats.
+
 ## Pinned baseline and release acknowledgment section
 
 The read-only Action accepts an optional expected SHA-256 alongside the baseline path. It

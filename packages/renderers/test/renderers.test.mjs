@@ -14,6 +14,7 @@ import {
   deriveContributorProfiles,
   draftReviewPathForAssessment,
   parseContributionsJsonl,
+  readContributionIdentities,
   readScopedContributionRecords,
   renderContributionsJsonl,
   renderContributorsJson,
@@ -81,10 +82,17 @@ test("scoped ledger streams preserve UTF-8, legacy dates, blanks, and buffered v
     for (const byte of Buffer.from(input)) yield Uint8Array.of(byte);
   }
   const read = (input) => readScopedContributionRecords(chunks(input), "example/project", [42]);
+  const readIdentities = (input) => readContributionIdentities(chunks(input));
   const expected = IndexedContributionLedger.parse(text).append([]).slice(0, 1);
   assert.deepEqual(await read(text), expected);
   assert.equal(expected[0].source.mergedAt, "2026-07-08T00:00:00.000Z");
   assert.deepEqual(await read(""), []);
+  const inventory = await readIdentities(text);
+  assert.equal(inventory.recordCount, 2);
+  assert.equal(inventory.has({ ...selected, source: { ...source } }), true);
+  assert.equal(inventory.has(unselected), true);
+  assert.equal(inventory.has({ ...selected, source: { ...source, pullRequestNumber: 44 } }), false);
+  assert.equal((await readIdentities("")).recordCount, 0);
 
   const unsafe = JSON.stringify({
     ...unselected,
@@ -93,6 +101,7 @@ test("scoped ledger streams preserve UTF-8, legacy dates, blanks, and buffered v
   const duplicate = "\n" + JSON.stringify(unselected);
   for (const invalid of [
     text + "\n{",
+    text + "\n" + JSON.stringify({ ...unselected, contributionType: "unrecognized_type" }),
     text + duplicate,
     JSON.stringify(selected) + "\n" + unsafe,
     text + duplicate + "\n{",
@@ -106,11 +115,13 @@ test("scoped ledger streams preserve UTF-8, legacy dates, blanks, and buffered v
         return error instanceof RendererValidationError;
       },
     );
-    await assert.rejects(read(invalid), (error) => {
-      assert.equal(error.message, buffered.message);
-      assert.deepEqual(error.issues, buffered.issues);
-      return true;
-    });
+    for (const parse of [read, readIdentities]) {
+      await assert.rejects(parse(invalid), (error) => {
+        assert.equal(error.message, buffered.message);
+        assert.deepEqual(error.issues, buffered.issues);
+        return true;
+      });
+    }
   }
 });
 

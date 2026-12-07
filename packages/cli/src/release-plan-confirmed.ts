@@ -11,6 +11,7 @@ import {
   type ParsedArgs,
 } from "./args.js";
 import { createCandidateGitHubClient } from "./candidate-discovery.js";
+import { openConfirmedPlanProgress } from "./confirmed-plan-progress.js";
 import { readConfirmedSelection } from "./confirmed-release-scope.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import type { CliIo } from "./io.js";
@@ -36,6 +37,8 @@ export async function runConfirmedReleasePlan(
   inputs: readonly string[],
 ): Promise<CliExitCode> {
   const out = getStringFlag(args, "out-dir");
+  const progressFile = getStringFlag(args, "plan-progress");
+  const resume = getBooleanFlag(args, "resume");
   const batchInput = getStringFlag(args, "batch") ?? "1";
   const batch = Number(batchInput);
   if (
@@ -48,15 +51,16 @@ export async function runConfirmedReleasePlan(
       (flag) => getStringFlag(args, flag) !== undefined,
     ) ||
     ["select", "candidate"].some((flag) => getRepeatedStringFlag(args, flag).length > 0) ||
-    getBooleanFlag(args, "resume") ||
     getBooleanFlag(args, "retry-provider")
   )
     throw new CliUsageError(
       "Use 1 to 25 --confirmed <confirmed.json> paths with --out-dir <new-directory> and optional --batch <positive-number>.",
     );
+  if (resume && progressFile === undefined)
+    throw new CliUsageError("Confirmed batch --resume requires --plan-progress.");
 
   try {
-    const scope = await readConfirmedSelection(io, inputs);
+    const scope = await readConfirmedSelection(io, inputs, progressFile !== undefined);
     const selection = scope.repositories.flatMap(({ repository, pullRequests }) =>
       pullRequests.map((number) => ({ repository, number })),
     );
@@ -70,6 +74,18 @@ export async function runConfirmedReleasePlan(
       else numbers.push(number);
     }
     const directory = await resolveNewReleaseOutputDirectory(io, out, scope.repositories);
+    const checkpoint =
+      progressFile === undefined
+        ? undefined
+        : await openConfirmedPlanProgress(
+            io,
+            progressFile,
+            directory,
+            scope,
+            batch,
+            selected,
+            resume,
+          );
     const client = createCandidateGitHubClient(io);
     const repositories = [];
     const unqueried = [];
@@ -79,7 +95,9 @@ export async function runConfirmedReleasePlan(
       if (pending.length > 0)
         unqueried.push({ repository: repo.repository, pullRequests: pending });
       if (checked.length > 0)
-        repositories.push(await planReleaseRepository({ ...repo, pullRequests: checked }, client));
+        repositories.push(
+          await planReleaseRepository({ ...repo, pullRequests: checked }, client, checkpoint),
+        );
     }
     const plans = makeConfirmedPartPlans(directory, scope.parts, repositories);
     const exitCode = releasePlanningExitCode(repositories);

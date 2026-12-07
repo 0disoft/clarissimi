@@ -1,5 +1,40 @@
 # Validation
 
+## 2026-12-07 v1.19.0 streaming release inventory and confirmed batch resume
+
+The read-only release inventory retained the ledger identity index and record count. Streamed
+and buffered readers matched for BOM, CRLF, split UTF-8, legacy timestamps, blank rows,
+schema errors, duplicates, and unsafe text outside the selected PRs. Existing writer-lock
+observation and staging rechecks passed on Windows and Ubuntu WSL.
+
+A child process was killed during its second PR lookup. The resumed batch reused its first
+complete lookup, retried partial and unavailable PRs on the next resume, and recalculated
+recorded and pending states after the ledger and inbox changed. Stage selection from the
+resumed v1 part plan rejected revised GitHub evidence and accepted the original evidence.
+A fully checkpointed batch made no GitHub requests. Concurrent writes preserved the newer
+checkpoint. Altered manifests, inconsistent selections, and overlapping paths were blocked.
+
+An Ubuntu WSL probe matched six default date- and PR-scoped CLI runs, four report diffs,
+four bundled Action runs, aggregate artifacts, a single-scope plan, and the confirmed batch
+index and part plans against v1.18.0 byte for byte. The new CLI reused a v1.18.0 staged draft
+through its existing progress file without requesting GitHub or changing that file.
+
+The Ubuntu WSL benchmark ran the ordinary single-scope plan with one selected PR against
+synthetic ledgers and a local GitHub fixture. Medians use three alternating samples per build,
+exclude fixture generation, and include CLI startup. The SHA-256 of CLI output matched for
+all runs. Peak RSS is the process high-water mark. Elapsed time varied between samples.
+
+| Ledger rows | Median elapsed, v1.18.0 → v1.19.0 | Median peak RSS, v1.18.0 → v1.19.0 |
+| ----------: | --------------------------------: | ---------------------------------: |
+|       1,000 |           1,152.6 ms → 1,284.2 ms |                95.3 MiB → 84.8 MiB |
+|      10,000 |           4,786.1 ms → 4,263.7 ms |               182.0 MiB → 94.7 MiB |
+
+Ubuntu WSL `check` passed 1,214 tests with one skip for unavailable PowerShell. Windows
+typecheck and all 90 targeted CLI, renderer, and Action tests passed. The installed CLI
+package passed on both systems, including a resumed confirmed plan with a no-network fixture.
+Lint, format, docs, Action bundle freshness, WSL smoke, migration, and release readiness passed.
+The full Windows suite, macOS, hosted workflows, live GitHub, and publication were outside this run.
+
 ## 2026-12-07 v1.18.0 offline release verification and current tag coverage
 
 The offline diff applied the Action's comparability policy to saved v1 reports. The selected

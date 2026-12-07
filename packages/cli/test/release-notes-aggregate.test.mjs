@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { link, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import test from "node:test";
 
 import { parseReleaseReportSnapshot } from "@clarissimi/schemas";
@@ -303,6 +306,232 @@ test("confirmed candidate planning deduplicates bounded lookups and saves stagea
   assert.match(tampered.value.message, /SHA-256/);
   await assert.rejects(readdir(join(cwd, "misuse")), { code: "ENOENT" });
 });
+
+test("confirmed batch resumes after forced termination and reprojects current local recognition", async (t) => {
+  const cwd = await workspace(t);
+  const repo = "sample/core";
+  const manifest = await confirm(cwd, "core", repo, "checkouts/core", [1, 2, 3, 4]);
+  const local = join(cwd, "checkouts/core/.clarissimi");
+  const progress = join(cwd, "plan-progress.json");
+  await writeFile(join(local, "contributions.jsonl"), "");
+  const args = ["release-plan", "--confirmed", manifest, "--plan-progress", progress];
+  const { stderr } = await interruptBatch(cwd, [...args, "--out-dir", "interrupted"]);
+  assert.equal(stderr, "");
+  await assert.rejects(readdir(join(cwd, "interrupted")), { code: "ENOENT" });
+  const snapshot = await readFile(progress, "utf8");
+  const checkpoint = JSON.parse(snapshot);
+  assert.equal(checkpoint.schemaVersion, "clarissimi.confirmed-release-plan-progress/v1");
+  assert.deepEqual(
+    checkpoint.completed.map(({ pullRequestNumber }) => pullRequestNumber),
+    [1],
+  );
+  assert.deepEqual(Object.keys(checkpoint.completed[0].candidates[1]).sort(), [
+    "accountId",
+    "evidenceRefs",
+    "login",
+    "roles",
+    "selectionToken",
+  ]);
+  assert.doesNotMatch(snapshot, /Original review body|Draft PR title|pending_review|recorded/);
+
+  await writeFile(join(local, "contributions.jsonl"), JSON.stringify(record(1, "22", repo)));
+  await mkdir(join(local, "drafts"));
+  await writeFile(
+    join(local, "drafts/review.json"),
+    JSON.stringify({
+      ...record(1, "33", repo),
+      maintainerApprovalStatus: "draft",
+    }),
+  );
+  const seen = [];
+  const resumed = await run(cwd, [...args, "--resume", "--out-dir", "resumed"], (url) =>
+    checkpointGitHub(url, { seen, fail: true }),
+  );
+  assert.equal(resumed.code, 4);
+  assert.deepEqual(seen, [2, 3, 4]);
+  const [planned] = resumed.value.repositories;
+  assert.equal(planned.ledger.records, 1);
+  assert.deepEqual(
+    planned.pullRequests.map(({ status }) => status),
+    ["complete", "partial", "unavailable", "complete"],
+  );
+  assert.deepEqual(
+    planned.pullRequests[0].entries.map(({ status }) => status),
+    ["unrecorded", "recorded", "pending_review", "unrecorded"],
+  );
+  const { scopePath, planPath } = resumed.value.parts[0];
+  const part = JSON.parse(await readFile(planPath, "utf8"));
+  assert.equal(part.schemaVersion, "clarissimi.release-plan/v1");
+  assert.equal(part.scopePath, scopePath);
+  const stage = [
+    "release-plan",
+    "--scope",
+    scopePath,
+    "--from-plan",
+    planPath,
+    "--repo",
+    repo,
+    "--candidate",
+    "1:44",
+  ];
+  const stale = await run(cwd, stage, (url) => checkpointGitHub(url, { changed: true }));
+  assert.equal(stale.code, 6);
+  assert.equal(stale.value.code, "selection_changed");
+  const staged = await run(cwd, stage, checkpointGitHub);
+  assert.equal(staged.code, 0, JSON.stringify(staged.value));
+  assert.equal(
+    JSON.parse(await readFile(staged.value.stagedDraftPaths[0], "utf8")).contributor.id,
+    "44",
+  );
+
+  seen.length = 0;
+  const final = await run(cwd, [...args, "--resume", "--out-dir", "final"], (url) =>
+    checkpointGitHub(url, { seen }),
+  );
+  assert.equal(final.code, 0);
+  assert.deepEqual(seen, [2, 3]);
+  assert.equal(final.value.repositories[0].pullRequests[0].entries[3].status, "pending_review");
+  const offline = await run(cwd, [...args, "--resume", "--out-dir", "offline"]);
+  assert.equal(offline.code, 0);
+  assert.deepEqual(offline.value.repositories, final.value.repositories);
+  assert.deepEqual(
+    (await readdir(cwd)).filter((name) => name.endsWith(".lock")),
+    [],
+  );
+
+  const saved = await readFile(progress, "utf8");
+  const corrupted = JSON.parse(saved);
+  corrupted.completed[0].candidates[0].selectionToken =
+    corrupted.completed[1].candidates[0].selectionToken;
+  await writeFile(progress, JSON.stringify(corrupted));
+  assert.equal((await run(cwd, [...args, "--resume", "--out-dir", "corrupted"])).code, 1);
+  await writeFile(progress, saved);
+
+  await writeFile(manifest, (await readFile(manifest, "utf8")) + "\n");
+  const changed = await run(cwd, [...args, "--resume", "--out-dir", "changed"]);
+  assert.equal(changed.code, 1);
+  assert.match(changed.value.message, /does not match the manifests, checkouts, and batch/);
+  assert.equal(await readFile(progress, "utf8"), saved);
+});
+
+test("concurrent checkpoint writes preserve the latest completed candidates", async (t) => {
+  const cwd = await workspace(t);
+  const manifest = await confirm(cwd, "core", "sample/core", "checkouts/core", [1]);
+  await writeFile(join(cwd, "checkouts/core/.clarissimi/contributions.jsonl"), "");
+  const base = ["release-plan", "--confirmed", manifest];
+  const args = [...base, "--plan-progress", "checkpoint.json"];
+  assert.equal((await run(cwd, [...base, "--resume", "--out-dir", "missing"])).code, 1);
+  assert.equal(
+    (await run(cwd, [...base, "--plan-progress", manifest, "--out-dir", "overlap"])).code,
+    1,
+  );
+  let unblock;
+  let started;
+  const waiting = new Promise((resolve) => {
+    unblock = resolve;
+  });
+  const querying = new Promise((resolve) => {
+    started = resolve;
+  });
+  const first = run(cwd, [...args, "--out-dir", "first"], async (url) => {
+    if (new URL(url).pathname.endsWith("/pulls/1")) {
+      started();
+      await waiting;
+    }
+    return checkpointGitHub(url);
+  });
+  await Promise.race([querying, first.then(({ value }) => assert.fail(JSON.stringify(value)))]);
+  try {
+    const second = await run(cwd, [...args, "--resume", "--out-dir", "second"], checkpointGitHub);
+    assert.equal(second.code, 0, JSON.stringify(second.value));
+  } finally {
+    unblock();
+  }
+  const rejected = await first;
+  assert.equal(rejected.code, 1);
+  assert.match(rejected.value.message, /changed during this run/);
+  const saved = await run(cwd, [...args, "--resume", "--out-dir", "saved"]);
+  assert.equal(saved.code, 0);
+  assert.equal(saved.value.repositories[0].pullRequests[0].entries.length, 4);
+});
+
+async function interruptBatch(cwd, args) {
+  const child = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import { runCli } from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+    const github = ${checkpointGitHub.toString()};
+    const code = await runCli(JSON.parse(process.argv[1]), {
+      cwd: process.cwd(), env: {},
+      stdout: (part) => process.stdout.write(part),
+      stderr: (part) => process.stderr.write(part),
+      async fetch(url) {
+        if (new URL(url).pathname.endsWith("/pulls/2")) {
+          process.stdout.write("started PR 2\\n");
+          return new Promise(() => { setInterval(() => {}, 60_000); });
+        }
+        return github(url);
+      },
+    });
+    process.exitCode = code;
+  `,
+      JSON.stringify(args),
+    ],
+    { cwd, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  const lines = createInterface({ input: child.stdout });
+  const closed = once(child, "close");
+  let stderr = "";
+  child.stderr.on("data", (part) => {
+    stderr += part;
+  });
+  try {
+    const [line] = await Promise.race([
+      once(lines, "line", { signal: AbortSignal.timeout(30_000) }),
+      closed.then(([code]) =>
+        assert.fail(`Plan exited before the interruption (${code}) ${stderr}`),
+      ),
+    ]);
+    assert.equal(line, "started PR 2");
+  } finally {
+    child.kill("SIGKILL");
+    lines.close();
+  }
+  const [, signal] = await closed;
+  assert.equal(signal, "SIGKILL");
+  return { stderr };
+}
+
+async function checkpointGitHub(input, { seen, fail = false, changed = false } = {}) {
+  const path = new URL(input).pathname;
+  const [, number, resource] = /^\/repos\/sample\/core\/pulls\/(\d+)(?:\/(\w+))?$/.exec(path);
+  const pr = Number(number);
+  if (resource === "comments") return Response.json([]);
+  if (resource === "reviews") {
+    if (fail && pr === 2) return new Response(null, { status: 403 });
+    return Response.json(
+      [22, 33, 44].map((id) => ({
+        id,
+        state: "APPROVED",
+        body: changed && id === 44 ? "Updated review evidence." : "Original review body.",
+        user: { id, login: "reviewer-" + id },
+      })),
+    );
+  }
+  seen?.push(pr);
+  if (fail && pr === 3) return new Response(null, { status: 403 });
+  return Response.json({
+    number: pr,
+    title: "Draft PR title",
+    body: "",
+    html_url: `https://github.com/sample/core/pull/${pr}`,
+    merged_at: "2026-07-08T00:00:00Z",
+    user: { id: 11, login: "author" },
+  });
+}
 
 async function workspace(t) {
   const cwd = await mkdtemp(join(tmpdir(), "clarissimi-release-aggregate-"));

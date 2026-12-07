@@ -373,9 +373,11 @@ async function verifyInstalledScopeConfirmation({
     join(cwd, "confirmed-thanks.json"),
   ]);
   assert.equal(confirmedNotes.included, 2);
+  const progress = join(cwd, "confirmed-plan-progress.json");
+  const planArgs = ["--confirmed", confirmed.confirmationPath, "--plan-progress", progress];
   const planned = await invoke(
     "release-plan",
-    ["--confirmed", confirmed.confirmationPath, "--out-dir", join(cwd, "confirmed-plan")],
+    [...planArgs, "--out-dir", join(cwd, "confirmed-plan")],
     0,
     ["--import", fixture],
   );
@@ -385,6 +387,13 @@ async function verifyInstalledScopeConfirmation({
   const part = JSON.parse(await readFile(planned.parts[0].planPath, "utf8"));
   assert.equal(part.schemaVersion, "clarissimi.release-plan/v1");
   assert.equal(part.repositories[0].pullRequests[0].pullRequestNumber, 42);
+  const resumed = await invoke(
+    "release-plan",
+    [...planArgs, "--resume", "--out-dir", join(cwd, "resumed-confirmed-plan")],
+    0,
+    ["--import", "data:text/javascript,globalThis.fetch=()=>{throw Error('Unexpected network')}"],
+  );
+  assert.deepEqual(resumed.repositories, planned.repositories);
   const aggregate = await invoke("release-notes-aggregate", [
     "--confirmed",
     confirmed.confirmationPath,

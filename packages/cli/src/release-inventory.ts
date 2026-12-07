@@ -6,19 +6,18 @@ import {
   DRAFTS_DIR_PATH,
   RendererValidationError,
   contributionIdentityKey,
-  type IndexedContributionLedger,
 } from "@clarissimi/renderers";
-import type { ContributionAssessment } from "@clarissimi/schemas";
 
 import { CLI_EXIT_CODES } from "./exit-codes.js";
-import { readIndexedLedger, type ReadIndexedLedger } from "./ledger.js";
+import { readLedgerIdentities, type ReadIndexedLedger } from "./ledger.js";
 import { inspectReviewInbox } from "./review-batch.js";
 import { observeWorkspaceComparison } from "./workspace-observation.js";
 
-type Identity = Pick<ContributionAssessment, "source" | "contributor">;
+type Identity = Parameters<typeof contributionIdentityKey>[0];
+type LedgerIdentities = Awaited<ReturnType<typeof readLedgerIdentities>>;
 type Inbox = Awaited<ReturnType<typeof inspectReviewInbox>> | { readonly status: "unavailable" };
 type Ledger =
-  | { readonly status: "valid"; readonly indexed: IndexedContributionLedger }
+  | { readonly status: "valid"; readonly identities: LedgerIdentities }
   | {
       readonly status: "unavailable" | "unstable" | "unreadable" | "missing" | "invalid";
     };
@@ -49,7 +48,12 @@ export async function readReleaseInventory(
 ): Promise<LocalRecognition> {
   const drafts = new Map<string, { filename: string; approval: "approved" | "draft" }[]>();
   const [ledger, inbox] = await Promise.all([
-    inspectLedger(read ?? (() => readIndexedLedger(join(root, CONTRIBUTIONS_JSONL_PATH)))),
+    inspectLedger(async () => {
+      if (read === undefined) return readLedgerIdentities(join(root, CONTRIBUTIONS_JSONL_PATH));
+      const indexed = await read();
+      indexed.append([]);
+      return { recordCount: indexed.records.length, has: (identity) => indexed.has(identity) };
+    }),
     inspectReviewInbox(join(root, DRAFTS_DIR_PATH), (filename, assessment, approval) => {
       const key = contributionIdentityKey(assessment);
       const entries = drafts.get(key) ?? [];
@@ -61,7 +65,7 @@ export async function readReleaseInventory(
 }
 
 export function recognitionStatus(inventory: LocalRecognition, identity: Identity) {
-  if (inventory.ledger.status === "valid" && inventory.ledger.indexed.has(identity))
+  if (inventory.ledger.status === "valid" && inventory.ledger.identities.has(identity))
     return { status: "recorded" } as const;
   const drafts = inventory.drafts.get(contributionIdentityKey(identity));
   if (drafts !== undefined) return { status: "pending_review", drafts } as const;
@@ -88,17 +92,15 @@ export function describeInventory({ ledger, inbox }: LocalRecognition) {
     exitCode = CLI_EXIT_CODES.policyRejection;
   return {
     ledger:
-      ledger.status === "valid" ? { status, records: ledger.indexed.records.length } : { status },
+      ledger.status === "valid" ? { status, records: ledger.identities.recordCount } : { status },
     inbox,
     exitCode,
   };
 }
 
-async function inspectLedger(read: ReadIndexedLedger): Promise<Ledger> {
+async function inspectLedger(read: () => Promise<LedgerIdentities>): Promise<Ledger> {
   try {
-    const indexed = await read();
-    indexed.append([]);
-    return { status: "valid", indexed };
+    return { status: "valid", identities: await read() };
   } catch (error) {
     if (error instanceof RendererValidationError)
       return {

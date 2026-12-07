@@ -466,7 +466,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     description:
       "Check recognition for selected PRs across local repositories or stage selected drafts.",
     usage:
-      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...] [--progress <path> [--resume [--retry-provider]]] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>] [--json]",
+      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...] [--progress <path> [--resume [--retry-provider]]] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>] [--plan-progress <path> [--resume]] [--json]",
     flags: [
       {
         name: "scope",
@@ -513,7 +513,15 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
         repeatable: true,
       },
       { name: "progress", description: "Record release staging progress.", valueLabel: "path" },
-      { name: "resume", description: "Resume the same release selections." },
+      {
+        name: "plan-progress",
+        description: "Checkpoint completed GitHub lookups for the selected confirmed batch.",
+        valueLabel: "path",
+      },
+      {
+        name: "resume",
+        description: "Resume the saved draft staging or confirmed batch progress.",
+      },
       { name: "retry-provider", description: "Allow retry after an unknown provider result." },
       JSON_FLAG,
       HELP_FLAG,

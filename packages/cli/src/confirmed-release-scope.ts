@@ -10,20 +10,26 @@ import {
 import { CliUsageError } from "./args.js";
 import { canonicalFilePath, resolveFromCwd, type CliIo } from "./io.js";
 import { pathKey } from "./paths.js";
+import { contentSha256 } from "./progress-files.js";
 import { readBoundedReleaseJson, type ReleaseRepository } from "./release-scope.js";
 
 type RepositorySelection = { readonly root: string; readonly pullRequests: Set<number> };
 
-export async function readConfirmedSelection(io: CliIo, inputs: readonly string[]) {
+export async function readConfirmedSelection(
+  io: CliIo,
+  inputs: readonly string[],
+  captureManifestDigests = false,
+) {
   const seenInputs = new Set<string>();
   const checkouts = new Map<string, string>();
   const selections = new Map<string, RepositorySelection>();
   const confirmations = [];
+  const manifests = [];
   const parts = new Map<string, { scopePath: string; repository: ReleaseRepository }>();
   let total = 0;
   for (const input of inputs) {
     const requested = resolveFromCwd(io.cwd, input);
-    const { value } = await readBoundedReleaseJson(requested, "Confirmation");
+    const { bytes, value } = await readBoundedReleaseJson(requested, "Confirmation");
     const path = await canonicalFilePath(requested);
     if (seenInputs.has(pathKey(path))) continue;
     seenInputs.add(pathKey(path));
@@ -34,6 +40,7 @@ export async function readConfirmedSelection(io: CliIo, inputs: readonly string[
       );
     const { scopes, ...coverage } = confirmed;
     confirmations.push(coverage);
+    if (captureManifestDigests) manifests.push({ path, sha256: contentSha256(bytes) });
     const repository = confirmed.repository;
     for (const part of scopes) {
       const partPath = join(dirname(path), part.file);
@@ -93,5 +100,5 @@ export async function readConfirmedSelection(io: CliIo, inputs: readonly string[
       pullRequests: [...pullRequests].sort((left, right) => left - right),
     };
   });
-  return { confirmations, repositories, parts: [...parts.values()] };
+  return { confirmations, manifests, repositories, parts: [...parts.values()] };
 }

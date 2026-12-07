@@ -6,6 +6,7 @@ import {
   CONTRIBUTORS_JSON_PATH,
   CONTRIBUTORS_MARKDOWN_PATH,
   IndexedContributionLedger,
+  readContributionIdentities,
   readScopedContributionRecords,
   STATIC_DATA_JSON_PATH,
   RendererValidationError,
@@ -96,7 +97,7 @@ export async function readLedgerText(
   path: string,
   options: { readonly allowMissing?: boolean } = {},
 ): Promise<string> {
-  return inspectLedgerFile(path, options, readTextFile, "");
+  return inspectLedgerFile(path, readTextFile, options.allowMissing ? () => "" : undefined);
 }
 
 export async function readScopedLedger(
@@ -104,25 +105,29 @@ export async function readScopedLedger(
   repository: string,
   pullRequests: readonly number[],
 ) {
+  return readStreamedLedger(path, (chunks) =>
+    readScopedContributionRecords(chunks, repository, pullRequests),
+  );
+}
+
+export function readLedgerIdentities(path: string) {
+  return readStreamedLedger(path, readContributionIdentities);
+}
+
+async function readStreamedLedger<T>(
+  path: string,
+  read: (chunks: AsyncIterable<Uint8Array>) => Promise<T>,
+): Promise<T> {
   try {
-    return await inspectLedgerFile(
-      path,
-      {},
-      async (source) => {
-        const file = await open(source, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-        try {
-          if (!(await file.stat()).isFile()) throw invalidLedgerPath();
-          return await readScopedContributionRecords(
-            file.createReadStream({ autoClose: false }),
-            repository,
-            pullRequests,
-          );
-        } finally {
-          await file.close();
-        }
-      },
-      [],
-    );
+    return await inspectLedgerFile(path, async (source) => {
+      const file = await open(source, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+      try {
+        if (!(await file.stat()).isFile()) throw invalidLedgerPath();
+        return await read(file.createReadStream({ autoClose: false }));
+      } finally {
+        await file.close();
+      }
+    });
   } catch (error) {
     if (error instanceof RendererValidationError) throw new CliLedgerValidationError(error);
     throw error;
@@ -133,14 +138,17 @@ export async function assertLedgerFilePath(
   path: string,
   options: { readonly allowMissing?: boolean } = {},
 ): Promise<void> {
-  await inspectLedgerFile(path, options, () => undefined, undefined);
+  await inspectLedgerFile(
+    path,
+    () => undefined,
+    options.allowMissing ? () => undefined : undefined,
+  );
 }
 
 async function inspectLedgerFile<T>(
   path: string,
-  options: { readonly allowMissing?: boolean },
   read: (path: string) => T | Promise<T>,
-  missing: T,
+  onMissing?: () => T,
 ): Promise<T> {
   try {
     if (!(await stat(path)).isFile()) {
@@ -160,9 +168,7 @@ async function inspectLedgerFile<T>(
     await assertLedgerLinkTargetExists(path);
     // Windows can report ENOENT when a parent component is a file.
     await assertLedgerDirectoryParents(path);
-    if (options.allowMissing === true) {
-      return missing;
-    }
+    if (onMissing !== undefined) return onMissing();
     throw new RendererValidationError("The selected canonical ledger file does not exist.", [
       {
         path: "$.ledger",

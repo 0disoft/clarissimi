@@ -4478,6 +4478,13 @@ function parseContributionsJsonl(input) {
 async function readScopedContributionRecords(chunks, repository, pullRequests) {
   const selected = new Set(pullRequests);
   const records = [];
+  await scanContributionRecords(chunks, (record) => {
+    if (record.source.repository.toLowerCase() === repository && selected.has(record.source.pullRequestNumber))
+      records.push(record);
+  });
+  return records;
+}
+async function scanContributionRecords(chunks, visit) {
   const identities = /* @__PURE__ */ new Map();
   let recordIndex = 0;
   let firstDuplicate;
@@ -4505,8 +4512,8 @@ async function readScopedContributionRecords(chunks, repository, pullRequests) {
         firstUnsafe = error;
       }
     }
-    if (firstDuplicate === void 0 && firstUnsafe === void 0 && record.source.repository.toLowerCase() === repository && selected.has(record.source.pullRequestNumber))
-      records.push(record);
+    if (firstDuplicate === void 0 && firstUnsafe === void 0)
+      visit?.(record);
   };
   const decoder = new TextDecoder("utf8", { ignoreBOM: true });
   const fragments = [];
@@ -4529,7 +4536,7 @@ async function readScopedContributionRecords(chunks, repository, pullRequests) {
     throw firstDuplicate;
   if (firstUnsafe !== void 0)
     throw firstUnsafe;
-  return records;
+  return identities;
 }
 function parseContributionLine(line, index) {
   const text = index === 0 ? line.replace(/^\uFEFF/, "") : line;

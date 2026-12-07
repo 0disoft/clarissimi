@@ -95,7 +95,6 @@ export async function runReleaseScopeConfirm(args: ParsedArgs, io: CliIo): Promi
     const { repository, base, head, comparison } = report;
     const { root, directory } = await resolveReleaseScopeDirectory(
       io,
-      repository,
       selection.checkout ?? ".",
       selection.outDir,
     );

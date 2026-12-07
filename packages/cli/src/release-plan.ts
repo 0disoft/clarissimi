@@ -89,6 +89,8 @@ interface ReleaseProgressOptions {
 export async function runReleasePlan(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
   const confirmed = getRepeatedStringFlag(args, "confirmed");
   if (confirmed.length > 0) return runConfirmedReleasePlan(args, io, confirmed);
+  if (getStringFlag(args, "plan-progress") !== undefined)
+    throw new CliUsageError("--plan-progress requires --confirmed.");
   if (getStringFlag(args, "out-dir") !== undefined || getStringFlag(args, "batch") !== undefined)
     throw new CliUsageError("--out-dir and --batch require --confirmed.");
   const scope = await readReleaseScope(args, io, true);

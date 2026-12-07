@@ -4,6 +4,14 @@ import type { ContributionAssessment } from "@clarissimi/schemas";
 import { RendererValidationError, type PublicContributionRecord } from "./types.js";
 import { copyClaimEvidenceLinks } from "./claim-evidence.js";
 
+type ContributionIdentity = {
+  readonly source: Pick<
+    PublicContributionRecord["source"],
+    "repository" | "event" | "pullRequestNumber"
+  >;
+  readonly contributor: Pick<PublicContributionRecord["contributor"], "platform" | "id">;
+};
+
 export function toPublicContributionRecord(value: unknown): PublicContributionRecord {
   return normalizePublicContributionRecord(value, true);
 }
@@ -135,7 +143,7 @@ export class IndexedContributionLedger {
     return new IndexedContributionLedger(records, indexContributionRecords(records), true);
   }
 
-  has(value: Pick<PublicContributionRecord, "contributor" | "source">): boolean {
+  has(value: ContributionIdentity): boolean {
     return this.identities.has(contributionIdentityKey(value));
   }
 
@@ -239,6 +247,28 @@ export async function readScopedContributionRecords(
 ): Promise<readonly PublicContributionRecord[]> {
   const selected = new Set(pullRequests);
   const records: PublicContributionRecord[] = [];
+  await scanContributionRecords(chunks, (record) => {
+    if (
+      record.source.repository.toLowerCase() === repository &&
+      selected.has(record.source.pullRequestNumber)
+    )
+      records.push(record);
+  });
+  return records;
+}
+
+export async function readContributionIdentities(chunks: AsyncIterable<Uint8Array>) {
+  const identities = await scanContributionRecords(chunks);
+  return {
+    recordCount: identities.size,
+    has: (identity: ContributionIdentity) => identities.has(contributionIdentityKey(identity)),
+  };
+}
+
+async function scanContributionRecords(
+  chunks: AsyncIterable<Uint8Array>,
+  visit?: (record: PublicContributionRecord) => void,
+) {
   const identities = new Map<string, number>();
   let recordIndex = 0;
   let firstDuplicate: RendererValidationError | undefined;
@@ -262,13 +292,7 @@ export async function readScopedContributionRecords(
         firstUnsafe = error;
       }
     }
-    if (
-      firstDuplicate === undefined &&
-      firstUnsafe === undefined &&
-      record.source.repository.toLowerCase() === repository &&
-      selected.has(record.source.pullRequestNumber)
-    )
-      records.push(record);
+    if (firstDuplicate === undefined && firstUnsafe === undefined) visit?.(record);
   };
 
   const decoder = new TextDecoder("utf8", { ignoreBOM: true });
@@ -290,7 +314,7 @@ export async function readScopedContributionRecords(
   // Keep the buffered reader's diagnostic precedence: row format, duplicates, then public safety.
   if (firstDuplicate !== undefined) throw firstDuplicate;
   if (firstUnsafe !== undefined) throw firstUnsafe;
-  return records;
+  return identities;
 }
 
 function parseContributionLine(line: string, index: number): PublicContributionRecord | undefined {
@@ -325,9 +349,7 @@ export function stableStringify(value: unknown): string {
   return JSON.stringify(sortJsonValue(value));
 }
 
-export function contributionIdentityKey(
-  record: Pick<PublicContributionRecord, "contributor" | "source">,
-): string {
+export function contributionIdentityKey(record: ContributionIdentity): string {
   return [
     record.contributor.platform,
     record.contributor.id,

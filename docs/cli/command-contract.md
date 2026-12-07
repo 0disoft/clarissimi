@@ -213,6 +213,16 @@ It orders up to 1,000 distinct repository/PR pairs by repository and numeric PR,
 confirmations with a new output directory for another batch. Empty confirmed selections yield an
 empty first batch without GitHub queries.
 
+For confirmed batches, `--plan-progress <path>` creates a separate local checkpoint.
+`--resume` requires the same confirmation files and contents, resolved checkouts, and batch.
+The checkpoint contains completed GitHub candidate lookups only and is limited to 8 MiB.
+It can contain candidate metadata from the selected repositories. Keep it in a trusted local
+location. Resuming rebuilds ledger and inbox status and retries partial and unavailable lookups.
+Checkpoints use short writer locks. If a forced stop interrupts a checkpoint write and leaves
+its sibling `.lock` file, confirm that its recorded process is gone before removing the lock
+and resuming. Use a new destination when a prior run already created the output directory.
+`--progress` continues to track draft staging and uses its original file format.
+
 The command writes `index.json` and one ordinary v1 plan per original scope part with PRs queried
 in that batch. Overlapping parts share the same lookup results. For staging, use `--scope` with
 the original part and `--from-plan` with its paired plan. This planning form does not take staging

@@ -102,6 +102,9 @@ confirmation coverage for the selected current report.
 Maintainers may plan candidates across confirmed scope parts in bounded batches. A single view
 shows queried candidates, GitHub lookup gaps, and PRs outside the chosen batch. Saved plans
 remain tied to their original scope parts for the existing staging workflow.
+Planning validates every ledger row and retains only contribution identities and the record
+count for its local inventory. Maintainers can save completed candidate lookups for a confirmed
+batch and resume the remaining lookups. Each invocation reads current ledger and inbox state.
 
 ## Evidence Inputs
 

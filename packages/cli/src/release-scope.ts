@@ -139,7 +139,10 @@ export async function readReleaseScope(args: ParsedArgs, io: CliIo, requirePullR
 export async function releaseOutputPath(
   out: string,
   io: CliIo,
-  scope: { readonly scopePath?: string; readonly repositories: readonly ReleaseRepository[] },
+  scope: {
+    readonly scopePath?: string;
+    readonly repositories: readonly Pick<ReleaseRepository, "root">[];
+  },
 ) {
   const requested = resolveFromCwd(io.cwd, out);
   const target = await canonicalFilePath(requested);

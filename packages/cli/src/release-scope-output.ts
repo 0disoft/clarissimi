@@ -12,17 +12,12 @@ import { CliUsageError } from "./args.js";
 import { canonicalFilePath, resolveFromCwd, writeTextFilesAtomically, type CliIo } from "./io.js";
 import { isWithinDirectory, releaseOutputPath, type ReleaseRepository } from "./release-scope.js";
 
-export async function resolveReleaseScopeDirectory(
-  io: CliIo,
-  repository: string,
-  checkout: string,
-  outDir: string,
-) {
+export async function resolveReleaseScopeDirectory(io: CliIo, checkout: string, outDir: string) {
   const root = await canonicalFilePath(resolveFromCwd(io.cwd, checkout));
   if (!(await stat(root)).isDirectory())
     throw new CliUsageError("--checkout must point to a local directory.");
   const directory = await releaseOutputPath(outDir, io, {
-    repositories: [{ repository, root, pullRequests: [] }],
+    repositories: [{ root }],
   });
   if (isWithinDirectory(join(root, ".git"), directory))
     throw new CliUsageError("Save release scope drafts outside Git metadata.");

@@ -97,6 +97,8 @@ and `unqueried` PRs outside the batch. `parts` maps the original `scopePath` to 
 `planPath` for the listed PRs. Unqueried PRs and partial confirmation coverage are informational.
 Lookup and inventory failures use the ordinary planning exit codes and still save the batch.
 Invalid manifests, batch numbers, or output directory choices exit `1`. Output I/O errors exit `7`.
+With `--plan-progress`, the batch output keeps the same fields. Invalid or mismatched
+checkpoints exit `1`. Checkpoint write and lock failures exit `7`.
 
 Successful release staging with `--progress` adds `progressFile` and `reusedDraftPaths` to the
 receipt. `stagedDraftPaths` includes all verified drafts in the invocation. A missing or

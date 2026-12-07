@@ -47,7 +47,6 @@ export async function runReleaseScopeDraft(args: ParsedArgs, io: CliIo): Promise
     const repository = repo.toLowerCase();
     const { root, directory } = await resolveReleaseScopeDirectory(
       io,
-      repository,
       getStringFlag(args, "checkout") ?? ".",
       outDir,
     );

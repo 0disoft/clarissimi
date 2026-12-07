@@ -5,7 +5,12 @@ import {
   type GitHubContributorCandidate,
   type LiveGitHubClient,
 } from "@clarissimi/github";
-import type { ContributorIdentity, EvidenceRef, RecognitionSource } from "@clarissimi/schemas";
+import type {
+  ContributorIdentity,
+  EvidenceRef,
+  RecognitionSource,
+  ReleasePlanCandidate,
+} from "@clarissimi/schemas";
 
 import { getBooleanFlag, type ParsedArgs } from "./args.js";
 import { collectCandidateSelections } from "./candidate-discovery.js";
@@ -37,6 +42,15 @@ export interface ReleaseActor {
   readonly evidenceRefs: readonly EvidenceRef[];
   readonly candidate: GitHubContributorCandidate | null;
   readonly selectionToken: string;
+}
+
+export interface CandidatePlanCheckpoint {
+  read(repository: string, pullRequestNumber: number): readonly ReleasePlanCandidate[] | undefined;
+  save(
+    repository: string,
+    pullRequestNumber: number,
+    candidates: readonly ReleasePlanCandidate[],
+  ): Promise<void>;
 }
 
 export function releasePlanReport(
@@ -81,25 +95,31 @@ export function renderPlannedRepositories(repositories: readonly PlannedReposito
   ]);
 }
 
-export async function planReleaseRepository(repo: ReleaseRepository, client: LiveGitHubClient) {
+export async function planReleaseRepository(
+  repo: ReleaseRepository,
+  client: LiveGitHubClient,
+  checkpoint?: CandidatePlanCheckpoint,
+) {
   const inventory = await observeReleaseInventory(repo.root);
   const local = describeInventory(inventory);
   const pullRequests = [];
   for (const pullRequestNumber of repo.pullRequests) {
-    const { actors, ...result } = await readReleasePullRequest(repo, pullRequestNumber, client);
+    const { candidates, ...result } = await readPlanCandidates(
+      repo,
+      pullRequestNumber,
+      client,
+      checkpoint,
+    );
     pullRequests.push({
       pullRequestNumber,
       ...result,
-      entries: actors.map((actor) => {
-        const {
-          contributor: { id, login },
-          roles,
-          evidenceRefs,
-          selectionToken,
-        } = actor;
-        const recognition = recognitionStatus(inventory, actor);
+      entries: candidates.map(({ accountId, login, roles, evidenceRefs, selectionToken }) => {
+        const recognition = recognitionStatus(inventory, {
+          source: { repository: repo.repository, event: "merged_pull_request", pullRequestNumber },
+          contributor: { platform: "github", id: accountId },
+        });
         return {
-          accountId: id,
+          accountId,
           login,
           roles,
           evidenceRefs,
@@ -119,6 +139,43 @@ export async function planReleaseRepository(repo: ReleaseRepository, client: Liv
         ? CLI_EXIT_CODES.providerFailure
         : CLI_EXIT_CODES.success),
   };
+}
+
+const completeCoverage = {
+  reviewCommentsUnavailable: false,
+  reviewCommentsMayBeOmitted: false,
+  linkedIssuesOmitted: false,
+  candidateReviewsMayBeOmitted: false,
+  candidateIssuesMayBeOmitted: false,
+  candidateIssueLookupsUnavailable: 0,
+  authorUnavailable: false,
+} satisfies NonNullable<Awaited<ReturnType<typeof readReleasePullRequest>>["coverage"]>;
+
+async function readPlanCandidates(
+  repo: ReleaseRepository,
+  pullRequestNumber: number,
+  client: LiveGitHubClient,
+  checkpoint?: CandidatePlanCheckpoint,
+) {
+  const saved = checkpoint?.read(repo.repository, pullRequestNumber);
+  if (saved !== undefined)
+    return {
+      status: "complete" as const,
+      coverage: completeCoverage,
+      reason: undefined,
+      candidates: saved,
+    };
+  const { actors, ...result } = await readReleasePullRequest(repo, pullRequestNumber, client);
+  const candidates = actors.map(({ contributor, roles, evidenceRefs, selectionToken }) => ({
+    accountId: contributor.id,
+    login: contributor.login,
+    roles,
+    evidenceRefs,
+    selectionToken,
+  }));
+  if (result.status === "complete")
+    await checkpoint?.save(repo.repository, pullRequestNumber, candidates);
+  return { ...result, candidates };
 }
 
 export async function readReleasePullRequest(

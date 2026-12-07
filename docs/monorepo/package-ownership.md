@@ -109,8 +109,10 @@ and single-checkout snapshot I/O and policy enforcement in the Action.
 Offline report diffing reuses the renderer approval comparator. Schemas validate aggregate
 coverage metadata and the CLI owns reading and presenting the two saved reports.
 The CLI shares confirmation and scope loading between aggregate reports and confirmed planning.
-Renderers own streaming ledger row validation and PR projection. The CLI and Action supply file
-streams using their respective path and size policies.
+Renderers own streaming ledger row validation, identity indexing, and PR projection. The CLI
+and Action supply file streams using their respective path and size policies. Schemas owns the
+confirmed-plan checkpoint format. The CLI owns checkpoint storage, locking, and live-to-local
+candidate projection.
 The Action checks optional baseline file digests on the bytes it parses. Renderers share the
 public acknowledgment wording and evidence rendering for full and insertable Markdown.
 The CLI checks offline report files and presents optional policy findings. The CLI and Action

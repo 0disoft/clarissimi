@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 
 import { DRAFTS_DIR_PATH, RENDERED_OUTPUT_PATHS } from "@clarissimi/renderers";
-import { RELEASE_SCOPE_SCHEMA } from "@clarissimi/schemas";
+import { MAX_RELEASE_SCOPE_PRS, parseReleaseScope } from "@clarissimi/schemas";
 
 import { CliUsageError, getStringFlag, type ParsedArgs } from "./args.js";
 import { DEFAULT_CONFIG_PATHS } from "./config.js";
@@ -13,11 +13,6 @@ import {
   resolveFromCwd,
   type CliIo,
 } from "./io.js";
-import {
-  isGitHubRepository,
-  isPullRequestSelection,
-  MAX_LIVE_PULL_REQUESTS,
-} from "./live-pull-requests.js";
 import { pathKey } from "./paths.js";
 
 export interface ReleaseRepository {
@@ -43,45 +38,28 @@ export async function readReleaseScope(args: ParsedArgs, io: CliIo, requirePullR
   } catch {
     throw new CliUsageError("Release scope must be a readable JSON file of at most 256 KiB.");
   }
-  if (
-    !isObject(value) ||
-    value.schemaVersion !== RELEASE_SCOPE_SCHEMA ||
-    !Array.isArray(value.repositories) ||
-    value.repositories.length === 0 ||
-    value.repositories.length > MAX_LIVE_PULL_REQUESTS
-  )
-    throw new CliUsageError("Use clarissimi.release-scope/v1 with 1 to 25 repositories.");
-
-  const repositories: ReleaseRepository[] = [];
-  for (const entry of value.repositories as unknown[]) {
-    if (
-      !isObject(entry) ||
-      typeof entry.path !== "string" ||
-      !entry.path.trim() ||
-      entry.path.includes("://") ||
-      entry.path.includes("\0") ||
-      !isGitHubRepository(entry.repository)
-    )
+  const scope = parseReleaseScope(value, {
+    requirePullRequests,
+    isPathAllowed: (path) => !path.includes("://") && !path.includes("\0"),
+  });
+  if (!scope.ok) {
+    if (scope.issue === "scope")
+      throw new CliUsageError("Use clarissimi.release-scope/v1 with 1 to 25 repositories.");
+    if (scope.issue === "repository")
       throw new CliUsageError(
         "Each scope entry needs a local path and a GitHub owner/name repository.",
       );
-    const numbers = entry.pullRequests;
-    if (
-      numbers === undefined
-        ? requirePullRequests
-        : !Array.isArray(numbers) || !isPullRequestSelection(numbers)
-    )
-      throw new CliUsageError(
-        "Each PR selection needs 1 to 25 unique positive safe-integer PR numbers.",
-      );
-    const path = resolveFromCwd(dirname(scopePath), entry.path);
+    throw new CliUsageError(
+      "Each PR selection needs 1 to 25 unique positive safe-integer PR numbers.",
+    );
+  }
+
+  const repositories: ReleaseRepository[] = [];
+  for (const { path: configuredPath, repository, pullRequests } of scope.repositories) {
+    const path = resolveFromCwd(dirname(scopePath), configuredPath);
     // Preserve inaccessible roots in the plan so their failures do not hide other repositories.
     const root = await canonicalFilePath(path).catch(() => path);
-    repositories.push({
-      root,
-      repository: entry.repository.toLowerCase(),
-      pullRequests: (numbers ?? []) as readonly number[],
-    });
+    repositories.push({ root, repository, pullRequests });
   }
   if (
     new Set(repositories.map(({ root }) => pathKey(root))).size !== repositories.length ||
@@ -90,7 +68,7 @@ export async function readReleaseScope(args: ParsedArgs, io: CliIo, requirePullR
     throw new CliUsageError("Release scope paths and GitHub repositories must each be distinct.");
   if (
     repositories.reduce((count, repo) => count + repo.pullRequests.length, 0) >
-    MAX_LIVE_PULL_REQUESTS
+    MAX_RELEASE_SCOPE_PRS
   )
     throw new CliUsageError("Release scope supports up to 25 PRs across its repositories.");
   return { scopePath, repositories };
@@ -127,8 +105,4 @@ export function isWithinDirectory(directory: string, path: string): boolean {
   return (
     !isAbsolute(child) && child !== ".." && !child.startsWith("../") && !child.startsWith("..\\")
   );
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

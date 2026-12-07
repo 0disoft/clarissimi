@@ -1,5 +1,33 @@
 # Validation
 
+## 2026-12-07 v1.12.0 reviewed release scopes
+
+Confirmation tests bound an existing report to the SHA-256 of its original bytes. They covered
+manual inclusion and exclusion, duplicate PR associations, stale or conflicting decisions,
+unresolved commits, missing comparison coverage, and deterministic output. Twenty-seven selected
+PRs produced two hashed v1 scope parts consumed by release planning and acknowledgments. The
+Action read a confirmed part and exposed the same approved wording without reading decision reasons.
+
+An unchanged v1.11.0 report from a prior public tag comparison was read offline. Its 13 unresolved
+commits remained in the confirmation manifest. With the same GitHub fixtures, the v1.11.0 CLI and
+the candidate produced byte-identical `release-scope` stdout, `review.json`, and v1 scope JSON.
+The v1.11.0 and candidate Action bundles produced identical output and exit status for valid,
+missing-PR, null-PR, duplicate-PR, multi-repository, and mismatched-checkout scope inputs.
+
+Windows `pnpm run check` finished with 1,191 passed, no failures, and four POSIX-only skips.
+The Windows focused release suite and the Ubuntu WSL suite of 43 focused tests passed. The latter
+included the four POSIX permission cases. Both platforms passed installed package verification.
+Windows also passed lint, formatting, docs, smoke, migration compatibility, and whitespace
+checks. WSL release readiness passed bundle freshness, workflow lint, and secret scanning.
+The installed CLI matched public CLI `1.8.1` for date-based notes, v1 plans, and one-off
+assessment bytes. The two CLIs could each resume the other's legacy recognition progress.
+
+The product specification and ADR 0068 document the additive CLI command, decisions and
+confirmation files, and shared scope parser. Action inputs and outputs, existing v1 scope and
+ledger contracts, DB, dependencies, runners, and repository policy keep their prior behavior.
+GitHub and provider behavior used fixtures in this change. Hosted CI and macOS were outside
+this verification. Publication was outside this run.
+
 ## 2026-12-07 v1.11.0 tag-based release scopes and read-only Action reports
 
 Release scope fixtures resolved lightweight and annotated tags, pinned compare requests to commit

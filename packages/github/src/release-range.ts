@@ -1,6 +1,13 @@
+import {
+  MAX_RELEASE_REVIEW_ASSOCIATIONS,
+  MAX_RELEASE_REVIEW_COMMITS,
+  type ReleaseComparisonStatus,
+  type ReleaseReviewCommitStatus,
+} from "@clarissimi/schemas";
+
 export const RELEASE_COMPARE_PAGE_SIZE = 25;
-const MAX_COMPARE_PAGES = 4;
-export const RELEASE_ASSOCIATION_LIMIT = 20;
+const MAX_COMPARE_PAGES = MAX_RELEASE_REVIEW_COMMITS / RELEASE_COMPARE_PAGE_SIZE;
+export const RELEASE_ASSOCIATION_LIMIT = MAX_RELEASE_REVIEW_ASSOCIATIONS;
 
 export interface GitHubReleaseClient {
   resolveTag(repository: string, tag: string): Promise<string>;
@@ -59,7 +66,7 @@ export async function collectGitHubReleaseRange(
   const head = fromTag === toTag ? base : await client.resolveTag(repository, toTag);
   const compared = new Set<string>();
   let total = 0;
-  let coverage: "complete" | "commit_limit" | "comparison_incomplete" = "complete";
+  let coverage: ReleaseComparisonStatus = "complete";
   if (base !== head) {
     for (let page = 1; page <= MAX_COMPARE_PAGES; page += 1) {
       const result = await client.compareCommits(repository, base, head, page);
@@ -93,12 +100,7 @@ export async function collectGitHubReleaseRange(
     );
     const candidates = [...new Set(merged.map(({ number }) => number))].sort((a, b) => a - b);
     const matched = merged[0];
-    let status:
-      | "matched"
-      | "unmatched"
-      | "ambiguous"
-      | "association_limit"
-      | "merge_commit_not_observed";
+    let status: ReleaseReviewCommitStatus;
     if (truncated) status = "association_limit";
     else if (matched === undefined) status = "unmatched";
     else if (merged.length > 1) status = "ambiguous";

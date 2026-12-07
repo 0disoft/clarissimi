@@ -8,11 +8,7 @@ import {
   buildScopedReleaseNotesDocument,
   renderReleaseNotesMarkdown,
 } from "@clarissimi/renderers";
-import {
-  RELEASE_SCOPE_SCHEMA,
-  isGitHubRepository,
-  isPullRequestSelection,
-} from "@clarissimi/schemas";
+import { isGitHubRepository, parseReleaseScope } from "@clarissimi/schemas";
 
 import { readEnvInput } from "./environment.js";
 import { ActionUsageError } from "./errors.js";
@@ -108,26 +104,17 @@ async function readSingleRepositoryScope(
   } catch {
     throw new ActionUsageError("Release scope must be a readable JSON file of at most 256 KiB.");
   }
-  if (
-    !isObject(data) ||
-    data.schemaVersion !== RELEASE_SCOPE_SCHEMA ||
-    !Array.isArray(data.repositories) ||
-    data.repositories.length !== 1
-  )
+  const scope = parseReleaseScope(data, {
+    requirePullRequests: true,
+    singleRepository: true,
+    isPathAllowed: isPortablePath,
+  });
+  if (!scope.ok && scope.issue === "scope")
     throw new ActionUsageError(
       "Use clarissimi.release-scope/v1 with exactly one repository in release-report.",
     );
-  const entry: unknown = data.repositories[0];
-  if (
-    !isObject(entry) ||
-    !isGitHubRepository(entry.repository) ||
-    entry.repository.toLowerCase() !== repository ||
-    typeof entry.path !== "string" ||
-    !entry.path.trim() ||
-    !isPortablePath(entry.path) ||
-    !Array.isArray(entry.pullRequests) ||
-    !isPullRequestSelection(entry.pullRequests)
-  )
+  const entry = scope.ok ? scope.repositories[0] : undefined;
+  if (entry === undefined || entry.repository !== repository)
     throw new ActionUsageError(
       "The release scope must select 1 to 25 unique PRs in GITHUB_REPOSITORY.",
     );
@@ -197,8 +184,4 @@ async function readReleaseAcknowledgments(
 
 function isPortablePath(value: string) {
   return !/[:\r\n\0]/.test(value) && (process.platform === "win32" || !value.includes("\\"));
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

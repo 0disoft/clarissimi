@@ -70,6 +70,11 @@ per-commit association status. A limited comparison or unmatched commit is a suc
 with review findings. Invalid arguments exit `1`, GitHub read failures exit `4`, inconsistent or
 diverged comparisons exit `6`, and local filesystem failures exit `7`.
 
+`release-scope-confirm --template` prints the decisions JSON. Confirmation `--json` reports
+`confirmationPath`, `scopePaths`, `status`, and counts for confirmed PRs, unresolved commits,
+and uninspected commits. A saved `partial` result is successful and retains coverage findings in
+the manifest. Invalid or changed inputs exit `1`. Local output failures exit `7`.
+
 `release-plan --json` reports `schemaVersion: clarissimi.release-plan/v1` with local ledger and
 inbox findings plus `pullRequests` per checkout. PRs report `complete`, `partial`, or `unavailable`
 and their coverage. Observed accounts report `recorded`, `pending_review`, `unrecorded`, or

@@ -1381,12 +1381,48 @@ function invalid(issues) {
 // packages/schemas/dist/release-scope.js
 var RELEASE_SCOPE_SCHEMA = "clarissimi.release-scope/v1";
 var MAX_RELEASE_SCOPE_PRS = 25;
+var MAX_RELEASE_SCOPE_REPOSITORIES = 25;
+function parseReleaseScope(value, options) {
+  if (!isRecord2(value) || value.schemaVersion !== RELEASE_SCOPE_SCHEMA || !Array.isArray(value.repositories) || value.repositories.length === 0 || value.repositories.length > (options.singleRepository ? 1 : MAX_RELEASE_SCOPE_REPOSITORIES))
+    return { ok: false, issue: "scope" };
+  const repositories = [];
+  for (const entry of value.repositories) {
+    if (!isRecord2(entry) || typeof entry.path !== "string" || !entry.path.trim() || !options.isPathAllowed(entry.path) || !isGitHubRepository(entry.repository))
+      return { ok: false, issue: "repository" };
+    const selection = entry.pullRequests;
+    let pullRequests = [];
+    if (selection !== void 0 || options.requirePullRequests) {
+      if (!Array.isArray(selection) || !isPullRequestSelection(selection))
+        return { ok: false, issue: "pull_requests" };
+      pullRequests = selection;
+    }
+    repositories.push({
+      path: entry.path,
+      repository: entry.repository.toLowerCase(),
+      pullRequests
+    });
+  }
+  return { ok: true, repositories };
+}
 function isGitHubRepository(value) {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(value);
 }
 function isPullRequestSelection(values) {
-  return values.length > 0 && values.length <= MAX_RELEASE_SCOPE_PRS && values.every((value) => typeof value === "number" && Number.isSafeInteger(value) && value > 0) && new Set(values).size === values.length;
+  return values.length > 0 && values.length <= MAX_RELEASE_SCOPE_PRS && values.every(isPullRequestNumber) && new Set(values).size === values.length;
 }
+function isPullRequestNumber(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+function isRecord2(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// packages/schemas/dist/release-scope-review.js
+var MAX_RELEASE_REVIEW_COMMITS = 100;
+
+// packages/github/dist/release-range.js
+var RELEASE_COMPARE_PAGE_SIZE = 25;
+var MAX_COMPARE_PAGES = MAX_RELEASE_REVIEW_COMMITS / RELEASE_COMPARE_PAGE_SIZE;
 
 // packages/github/dist/api-client.js
 var DEFAULT_GITHUB_API_URL = "https://api.github.com";
@@ -1551,7 +1587,7 @@ function parseReviewComment(value) {
   assignOptional(comment, "htmlUrl", expectOptionalNullableString(value.html_url, "html_url"));
   assignOptional(comment, "path", expectOptionalNullableString(value.path, "path"));
   assignOptional(comment, "diffHunk", expectOptionalNullableString(value.diff_hunk, "diff_hunk"));
-  if (isRecord2(value.user)) {
+  if (isRecord3(value.user)) {
     const user = {
       id: expectStringOrNumber(value.user.id, "user.id"),
       login: expectString(value.user.login, "user.login")
@@ -1571,7 +1607,7 @@ function parseReview(value) {
   const review = { id: expectStringOrNumber(value.id, "review.id"), state };
   assignOptional(review, "body", expectOptionalNullableText(value.body, "review.body"));
   assignOptional(review, "htmlUrl", expectOptionalNullableString(value.html_url, "review.html_url"));
-  if (isRecord2(value.user))
+  if (isRecord3(value.user))
     assignOptional(review, "user", parseActor(value.user));
   return review;
 }
@@ -1581,10 +1617,10 @@ function parseIssue(value) {
     number: expectNumber(value.number, "issue.number"),
     title: expectString(value.title, "issue.title"),
     htmlUrl: expectString(value.html_url, "issue.html_url"),
-    isPullRequest: isRecord2(value.pull_request)
+    isPullRequest: isRecord3(value.pull_request)
   };
   assignOptional(issue, "body", expectOptionalNullableText(value.body, "issue.body"));
-  if (isRecord2(value.user))
+  if (isRecord3(value.user))
     assignOptional(issue, "user", parseActor(value.user));
   return issue;
 }
@@ -1736,7 +1772,7 @@ function parseOptionalJson(text) {
   }
 }
 function githubMessage(value) {
-  if (isRecord2(value) && typeof value.message === "string") {
+  if (isRecord3(value) && typeof value.message === "string") {
     return value.message;
   }
   return "GitHub API request failed.";
@@ -1775,11 +1811,11 @@ function expectStringOrNumber(value, field) {
   return value;
 }
 function assertRecord(value, name) {
-  if (!isRecord2(value)) {
+  if (!isRecord3(value)) {
     throw new GitHubApiClientError("unexpected_response", `GitHub API ${name} response must be an object.`);
   }
 }
-function isRecord2(value) {
+function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function assignOptional(target, key, value) {
@@ -3076,26 +3112,26 @@ function assignOptional4(target, key, value) {
 
 // packages/action/dist/event.js
 function resolveGitHubEventPayload(value) {
-  if (!isRecord3(value)) {
+  if (!isRecord4(value)) {
     return {
       kind: "skipped",
       reason: "GitHub event payload must be a JSON object."
     };
   }
-  if (!isRecord3(value.repository) || typeof value.repository.full_name !== "string") {
+  if (!isRecord4(value.repository) || typeof value.repository.full_name !== "string") {
     return {
       kind: "skipped",
       reason: "GitHub event payload does not include repository.full_name."
     };
   }
-  if (!isRecord3(value.pull_request)) {
+  if (!isRecord4(value.pull_request)) {
     return {
       kind: "skipped",
       reason: "GitHub event payload does not include a pull_request object."
     };
   }
   const pullRequest = value.pull_request;
-  const contributorKind = isRecord3(pullRequest.user) ? parseActorKind(pullRequest.user.type) : void 0;
+  const contributorKind = isRecord4(pullRequest.user) ? parseActorKind(pullRequest.user.type) : void 0;
   const mergedAt = typeof pullRequest.merged_at === "string" ? pullRequest.merged_at : void 0;
   if (mergedAt === void 0) {
     return {
@@ -3103,7 +3139,7 @@ function resolveGitHubEventPayload(value) {
       reason: "GitHub pull request event is not a merged pull request."
     };
   }
-  if (!isRecord3(pullRequest.user)) {
+  if (!isRecord4(pullRequest.user)) {
     return {
       kind: "skipped",
       reason: "GitHub pull request event does not include pull_request.user."
@@ -3152,7 +3188,7 @@ function parseLabels2(value) {
     return [];
   }
   return value.flatMap((entry) => {
-    if (!isRecord3(entry) || typeof entry.name !== "string") {
+    if (!isRecord4(entry) || typeof entry.name !== "string") {
       return [];
     }
     return [
@@ -3165,7 +3201,7 @@ function parseLabels2(value) {
 function optionalString(value) {
   return typeof value === "string" ? value : void 0;
 }
-function isRecord3(value) {
+function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -3489,7 +3525,7 @@ function createGitHubPullRequestClient(options) {
         }
         throw error;
       }
-      if (!isRecord4(response)) {
+      if (!isRecord5(response)) {
         throw new ProposalPullRequestClientError("unexpected", "GitHub repository permission response must be an object.");
       }
       const permission = response.permission;
@@ -3712,12 +3748,12 @@ function parseRetryAfterMs(response) {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : void 0;
 }
 function parsePullRequest2(value) {
-  if (!isRecord4(value)) {
+  if (!isRecord5(value)) {
     throw new ProposalPullRequestClientError("unexpected", "GitHub pull request response must be an object.");
   }
   const head = value.head;
   const base = value.base;
-  if (!isRecord4(head) || !isRecord4(base)) {
+  if (!isRecord5(head) || !isRecord5(base)) {
     throw new ProposalPullRequestClientError("unexpected", "GitHub pull request response must include head and base refs.");
   }
   return {
@@ -3729,7 +3765,7 @@ function parsePullRequest2(value) {
   };
 }
 function parseSourcePullRequestComment(value) {
-  if (!isRecord4(value) || !isRecord4(value.user)) {
+  if (!isRecord5(value) || !isRecord5(value.user)) {
     throw new ProposalPullRequestClientError("unexpected", "GitHub source pull request comment response must include an author.");
   }
   const app = value.performed_via_github_app;
@@ -3741,7 +3777,7 @@ function parseSourcePullRequestComment(value) {
     authorType: expectString3(value.user.type, "user.type")
   };
   const authorAssociation = typeof value.author_association === "string" && value.author_association.trim().length > 0 ? value.author_association : void 0;
-  if (isRecord4(app) && typeof app.slug === "string" && app.slug.trim().length > 0) {
+  if (isRecord5(app) && typeof app.slug === "string" && app.slug.trim().length > 0) {
     return {
       ...comment,
       ...authorAssociation === void 0 ? {} : { authorAssociation },
@@ -3784,7 +3820,7 @@ function parseOptionalJson2(text) {
   }
 }
 function githubMessage2(value) {
-  if (isRecord4(value) && typeof value.message === "string") {
+  if (isRecord5(value) && typeof value.message === "string") {
     const normalized = value.message.replace(/\s+/g, " ").trim();
     if (normalized.length > 0) {
       return normalized.length <= 500 ? normalized : `${normalized.slice(0, 497)}...`;
@@ -3822,7 +3858,7 @@ function expectNumber3(value, field) {
   }
   return value;
 }
-function isRecord4(value) {
+function isRecord5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -3985,18 +4021,18 @@ function isTrustedMaintainerComment(comment) {
   return comment.authorType === "User" && TRUSTED_AUTHOR_ASSOCIATIONS.has(comment.authorAssociation ?? "");
 }
 function parsePullRequestEvent(value) {
-  if (!isRecord5(value) || !isRecord5(value.repository) || !isRecord5(value.pull_request)) {
+  if (!isRecord6(value) || !isRecord6(value.repository) || !isRecord6(value.pull_request)) {
     throw new ReviewGateError("invalid_event", "Review gate requires a GitHub pull request event payload.");
   }
   const head = value.pull_request.head;
   const repository = value.repository.full_name;
   const pullRequestNumber = value.pull_request.number;
-  if (!isRecord5(head) || typeof repository !== "string" || !/^[^/\s]+\/[^/\s]+$/.test(repository) || typeof pullRequestNumber !== "number" || !Number.isInteger(pullRequestNumber) || pullRequestNumber <= 0 || typeof head.sha !== "string" || !/^[a-f0-9]{40}$/i.test(head.sha)) {
+  if (!isRecord6(head) || typeof repository !== "string" || !/^[^/\s]+\/[^/\s]+$/.test(repository) || typeof pullRequestNumber !== "number" || !Number.isInteger(pullRequestNumber) || pullRequestNumber <= 0 || typeof head.sha !== "string" || !/^[a-f0-9]{40}$/i.test(head.sha)) {
     throw new ReviewGateError("invalid_event", "Review gate pull request event fields are invalid.");
   }
   return { repository, pullRequestNumber, headSha: head.sha };
 }
-function isRecord5(value) {
+function isRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -4208,7 +4244,7 @@ function assertRepositorySafePublicRecord(record) {
   }
 }
 function normalizeLegacyMergedAt(value) {
-  if (!isRecord6(value) || !isRecord6(value.source)) {
+  if (!isRecord7(value) || !isRecord7(value.source)) {
     return value;
   }
   const mergedAt = value.source.mergedAt;
@@ -4402,7 +4438,7 @@ function sortJsonValue2(value) {
   if (Array.isArray(value)) {
     return value.map(sortJsonValue2);
   }
-  if (isRecord6(value)) {
+  if (isRecord7(value)) {
     const sorted = {};
     Object.keys(value).sort().forEach((key) => {
       sorted[key] = sortJsonValue2(value[key]);
@@ -4411,7 +4447,7 @@ function sortJsonValue2(value) {
   }
   return value;
 }
-function isRecord6(value) {
+function isRecord7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -6253,7 +6289,7 @@ function parseAssessmentDraft(content, input, structuredOutput) {
   } catch {
     throw new OpenAiCompatibleProviderError("invalid_json", "OpenAI-compatible provider returned message content that was not JSON.");
   }
-  if (!isRecord8(draft)) {
+  if (!isRecord9(draft)) {
     throw new OpenAiCompatibleProviderError("invalid_json", "OpenAI-compatible provider draft must be a JSON object.");
   }
   const claimEvidenceRefIndexes = draft.claimEvidenceRefIndexes;
@@ -6265,7 +6301,7 @@ function parseAssessmentDraft(content, input, structuredOutput) {
     impactLevel: draft.impactLevel,
     evidenceSummary: draft.evidenceSummary,
     evidenceRefs: input.preparedEvidence.evidenceRefs,
-    claimEvidenceLinks: structuredOutput && isRecord8(claimEvidenceRefIndexes) ? CLAIM_EVIDENCE_FIELDS.map((field) => ({
+    claimEvidenceLinks: structuredOutput && isRecord9(claimEvidenceRefIndexes) ? CLAIM_EVIDENCE_FIELDS.map((field) => ({
       field,
       text: draft[field],
       evidenceRefIndexes: claimEvidenceRefIndexes[field]
@@ -6288,11 +6324,11 @@ function normalizeJsonObjectContent(content) {
   return fencedJsonMatch?.groups?.json?.trim() ?? trimmed;
 }
 function extractMessageContent(value) {
-  if (!isRecord8(value) || !Array.isArray(value.choices)) {
+  if (!isRecord9(value) || !Array.isArray(value.choices)) {
     throw new OpenAiCompatibleProviderError("invalid_response", "OpenAI-compatible provider response must include choices.");
   }
   const first = value.choices[0];
-  if (!isRecord8(first) || !isRecord8(first.message)) {
+  if (!isRecord9(first) || !isRecord9(first.message)) {
     throw new OpenAiCompatibleProviderError("invalid_response", "OpenAI-compatible provider response must include a message.");
   }
   const content = first.message.content;
@@ -6300,7 +6336,7 @@ function extractMessageContent(value) {
     return content;
   }
   if (Array.isArray(content)) {
-    const text = content.map((part) => isRecord8(part) && typeof part.text === "string" ? part.text : "").join("").trim();
+    const text = content.map((part) => isRecord9(part) && typeof part.text === "string" ? part.text : "").join("").trim();
     if (text.length > 0) {
       return text;
     }
@@ -6399,7 +6435,7 @@ function optionalEnumOption(value, allowed, name) {
   }
   return value;
 }
-function isRecord8(value) {
+function isRecord9(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -6763,10 +6799,15 @@ async function readSingleRepositoryScope(workspace, repository, value) {
   } catch {
     throw new ActionUsageError("Release scope must be a readable JSON file of at most 256 KiB.");
   }
-  if (!isObject(data) || data.schemaVersion !== RELEASE_SCOPE_SCHEMA || !Array.isArray(data.repositories) || data.repositories.length !== 1)
+  const scope = parseReleaseScope(data, {
+    requirePullRequests: true,
+    singleRepository: true,
+    isPathAllowed: isPortablePath
+  });
+  if (!scope.ok && scope.issue === "scope")
     throw new ActionUsageError("Use clarissimi.release-scope/v1 with exactly one repository in release-report.");
-  const entry = data.repositories[0];
-  if (!isObject(entry) || !isGitHubRepository(entry.repository) || entry.repository.toLowerCase() !== repository || typeof entry.path !== "string" || !entry.path.trim() || !isPortablePath(entry.path) || !Array.isArray(entry.pullRequests) || !isPullRequestSelection(entry.pullRequests))
+  const entry = scope.ok ? scope.repositories[0] : void 0;
+  if (entry === void 0 || entry.repository !== repository)
     throw new ActionUsageError("The release scope must select 1 to 25 unique PRs in GITHUB_REPOSITORY.");
   const root = await realpath4(workspace);
   const checkout = await realpath4(resolve3(dirname5(path), entry.path)).catch(() => void 0);
@@ -6819,9 +6860,6 @@ async function readReleaseAcknowledgments(workspace, repository, pullRequests) {
 }
 function isPortablePath(value) {
   return !/[:\r\n\0]/.test(value) && (process.platform === "win32" || !value.includes("\\"));
-}
-function isObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 // packages/action/dist/run.js
@@ -7386,7 +7424,7 @@ function selectInputSource(input) {
   throw new ActionUsageError("The action skeleton requires GITHUB_EVENT_PATH or INPUT_GITHUB_FIXTURE.");
 }
 function parseFixtureApprovalStatus(value) {
-  if (!isRecord9(value) || value.maintainerApprovalStatus === void 0) {
+  if (!isRecord10(value) || value.maintainerApprovalStatus === void 0) {
     return void 0;
   }
   if (typeof value.maintainerApprovalStatus !== "string" || !isApprovalStatus(value.maintainerApprovalStatus)) {
@@ -7403,7 +7441,7 @@ function applyFixtureApproval(draft, status) {
     maintainerApprovalStatus: status
   };
 }
-function isRecord9(value) {
+function isRecord10(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function assignOptional6(target, key, value) {

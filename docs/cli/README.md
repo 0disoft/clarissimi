@@ -116,14 +116,23 @@ Draft PR scopes from exact GitHub tags before planning a release.
 
 ```sh
 clarissimi release-scope --repo owner/core --from-tag v1.0.0 --to-tag v1.1.0 --out-dir release-review
-clarissimi release-plan --scope release-review/scope-001.json --out recognition-plan.json
+clarissimi release-scope-confirm --review release-review/review.json --template > decisions.json
 ```
 
-Read `release-review/review.json` before using the generated scopes. It shows which commits
-have ambiguous or missing PR associations and whether collection reached a limit. Edit the
-suggested PR lists after reviewing those commits. Each `scope-NNN.json` is a regular v1 scope
-with at most 25 PRs. Use `--checkout` if the local repository differs from the current directory.
-`--out-dir` must be new and its parent must exist.
+Read `release-review/review.json` and edit the `decisions` array in `decisions.json`. For each
+commit you resolve, use its full SHA as `commit`. Set `action` to `include` with a `pullRequest`
+number, or to `exclude` to omit the commit. Supply a `reason` in both cases.
+
+```sh
+clarissimi release-scope-confirm --review release-review/review.json --decisions decisions.json --out-dir confirmed
+clarissimi release-plan --scope confirmed/scope-001.json --out recognition-plan.json
+```
+
+`confirmed/confirmed.json` records the pinned tags, explicit decisions, remaining coverage gaps,
+and hashes of the generated v1 scope parts. Each `scope-NNN.json` holds at most 25 PRs and also
+works with `release-notes --scope-prs` or the Action's `release-report` mode. Use `--checkout`
+when the local repository differs from the current directory. The output directory must be new
+and its parent must exist.
 
 Create a scope JSON file with the local checkout and GitHub name for each repository. Relative
 paths start at the scope file. List merged PRs for planning or PR-scoped acknowledgments.

@@ -111,6 +111,27 @@ can still produce draft scopes from the observed commits. If there are no sugges
 review report is created. A GitHub read failure stops the command before creating the directory.
 Relative paths resolve from the scope file's directory.
 
+`release-scope-confirm --review <review.json> --template` prints a
+`clarissimi.release-scope-decisions/v1` document with `reviewSha256` and an empty `decisions`
+array. Edit that array, then pass the file to
+`release-scope-confirm --review <review.json> --decisions <decisions.json> --out-dir <new-directory>`.
+The review digest covers the original file bytes. If the report changes, generate a fresh template
+and recheck the decisions. Each input is UTF-8 JSON of at most 256 KiB.
+
+Each decision takes an observed full commit SHA as `commit`, an `action` of `include` or
+`exclude`, and a nonempty `reason` of at most 500 characters. An inclusion also requires a
+positive safe-integer `pullRequest` in the review's repository. The maintainer can supply a number
+found during manual review. An exclusion is per commit. If another included commit resolves to
+the same PR, it still contributes that PR once. With no explicit decision, matched commits retain
+their suggestions and other commits remain unresolved.
+
+Confirmation runs offline. It writes `confirmed.json` and v1 scope parts under an explicit new
+directory, using `--checkout` or the current directory. The manifest is
+`clarissimi.release-scope-confirmation/v1` and records decisions, pinned tags, original coverage,
+and each scope part's canonical JSON SHA-256. Status is `partial` if any observed commit stays
+unresolved or the comparison was incomplete. If there are no selected PRs, only the manifest
+is written. Pass the generated scope parts to existing commands.
+
 `release-plan --scope <path> [--out <plan.json>]` reads the canonical ledger and draft inbox for
 each checkout, and observes both inputs and the ledger writer lock. It uses the candidate-only GitHub
 read budget and never calls a recognition provider while planning. It reports the observed PR

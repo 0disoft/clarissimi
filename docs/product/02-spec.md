@@ -75,6 +75,11 @@ commits that need manual attribution and divides suggested PRs into existing sco
 review. A read-only Action mode reports approved acknowledgments for one explicitly selected
 scope in the checked-out repository.
 
+Maintainers may record decisions for commits in a tag-based scope review. Clarissimi can save a
+confirmed PR selection with the original review digest, the pinned tag commits, and any remaining
+coverage gaps. The saved selection supplies regular v1 scope files for the existing release
+planning and acknowledgment commands.
+
 ## Evidence Inputs
 
 Clarissimi may collect public repository evidence such as:

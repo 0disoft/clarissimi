@@ -421,6 +421,37 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     ],
   },
   {
+    name: "release-scope-confirm",
+    description: "Record maintainer decisions and confirm a tag-based release scope offline.",
+    usage:
+      "clarissimi release-scope-confirm --review <review.json> (--template | --decisions <decisions.json> --out-dir <new-directory> [--checkout <path>]) [--json]",
+    flags: [
+      {
+        name: "review",
+        description: "Read the review report from release-scope.",
+        valueLabel: "path",
+      },
+      { name: "template", description: "Print an empty decisions document bound to the review." },
+      {
+        name: "decisions",
+        description: "Read explicit per-commit decisions and reasons.",
+        valueLabel: "path",
+      },
+      {
+        name: "out-dir",
+        description: "Save the confirmation and confirmed scope parts in a new directory.",
+        valueLabel: "path",
+      },
+      {
+        name: "checkout",
+        description: "Local checkout for the confirmed scope, default current directory.",
+        valueLabel: "path",
+      },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
     name: "release-plan",
     description:
       "Check recognition for selected PRs across local repositories or stage selected drafts.",

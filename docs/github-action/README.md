@@ -114,6 +114,8 @@ approved contribution ledger. The scope must reference this checkout and reposit
 summary shows included, pending, and unknown PR counts plus approved acknowledgments. Pending
 means the PR has no approved ledger record. A missing or invalid ledger fails the report.
 
+Use a `scope-NNN.json` part from a confirmed CLI scope, or a manually written v1 scope file.
+
 ```yaml
 permissions:
   contents: read

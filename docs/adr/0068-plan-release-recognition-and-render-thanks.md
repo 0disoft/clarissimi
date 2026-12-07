@@ -66,6 +66,24 @@ check; pending PRs are informational. The same PR-scoped renderer as the CLI pro
 acknowledgments. Only runner summaries and explicitly named report artifacts may be written.
 The mode requires no GitHub API or provider calls, and does not load repository config code.
 
+## Confirming a reviewed scope
+
+The CLI and Action share the v1 scope structure parser in `packages/schemas`. Each entry point
+applies its own path and repository policy. The CLI still accepts omitted PR lists for date-based
+notes. The Action still requires one repository that matches the workflow checkout.
+
+`release-scope-confirm` reads an existing `clarissimi.release-scope-review/v1` report and an
+explicit `clarissimi.release-scope-decisions/v1` file bound to the report's SHA-256 digest. For each
+observed commit, a maintainer may specify a same-repository PR to include, or exclude that commit
+from the scope, with a written reason. Commits with a unique observed match keep that suggestion
+by default. The remaining unresolved commits and uninspected comparison coverage stay visible.
+Reasons and commit decisions stay in the local manifest.
+
+Confirmation writes `clarissimi.release-scope-confirmation/v1` and ordinary v1 scope parts in a
+new directory. The manifest binds each part to its canonical JSON digest. Confirmation is offline
+and the maintainer supplies the local checkout. Planning and approval continue to check their own
+inputs when the generated scopes are used.
+
 ## Ownership and compatibility
 
 The CLI owns local scope, planning, and staging orchestration. GitHub owns bounded candidate

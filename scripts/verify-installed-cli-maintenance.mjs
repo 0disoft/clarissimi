@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { access, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -159,6 +160,7 @@ export async function verifyInstalledCliMaintenance({
 
     await verifyProposalAndWorkspace(current, cwd, ledgerPath, ledger);
     await verifyInstalledReleaseReview(current, cwd, fixture, ledgerPath, ledger);
+    await verifyInstalledScopeConfirmation({ invoke: current, installedCli, runCommand, cwd });
   }
   assert.ok(publishedRecords.every((ledger) => ledger === publishedRecords[0]));
 }
@@ -267,6 +269,75 @@ async function verifyInstalledReleaseReview(invoke, cwd, fixture, ledgerPath, le
   ]);
   assert.equal(await readFile(secondLedger, "utf8"), "");
   assert.equal(await readFile(ledgerPath, "utf8"), ledger);
+}
+
+async function verifyInstalledScopeConfirmation({ invoke, installedCli, runCommand, cwd }) {
+  const reviewPath = join(cwd, "review.json");
+  const decisionsPath = join(cwd, "decisions.json");
+  const baseSha = "a".repeat(40);
+  const headSha = "b".repeat(40);
+  await writeFile(
+    reviewPath,
+    JSON.stringify({
+      schemaVersion: "clarissimi.release-scope-review/v1",
+      repository: "sample/project",
+      base: { tag: "v1", sha: baseSha },
+      head: { tag: "v2", sha: headSha },
+      comparison: { total: 1, inspected: 1, coverage: "complete" },
+      commits: [{ sha: headSha, status: "unmatched", candidates: [] }],
+      scopes: [],
+    }),
+  );
+  const output = await runCommand(
+    process.execPath,
+    [installedCli, "release-scope-confirm", "--review", reviewPath, "--template"],
+    { cwd },
+  );
+  assert.equal(output.stderr, "");
+  const template = JSON.parse(output.stdout);
+  assert.deepEqual(template, {
+    schemaVersion: "clarissimi.release-scope-decisions/v1",
+    reviewSha256: createHash("sha256")
+      .update(await readFile(reviewPath))
+      .digest("hex"),
+    decisions: [],
+  });
+  await writeFile(
+    decisionsPath,
+    JSON.stringify({
+      ...template,
+      decisions: [
+        {
+          commit: headSha,
+          action: "include",
+          pullRequest: 42,
+          reason: "Reviewed the merged fixture.",
+        },
+      ],
+    }),
+  );
+  const confirmed = await invoke("release-scope-confirm", [
+    "--review",
+    reviewPath,
+    "--decisions",
+    decisionsPath,
+    "--out-dir",
+    join(cwd, "confirmed"),
+  ]);
+  assert.equal(confirmed.status, "complete");
+  assert.equal(confirmed.confirmedPullRequests, 1);
+  assert.equal(
+    JSON.parse(await readFile(confirmed.confirmationPath, "utf8")).reviewSha256,
+    template.reviewSha256,
+  );
+  const confirmedNotes = await invoke("release-notes", [
+    "--scope",
+    confirmed.scopePaths[0],
+    "--scope-prs",
+    "--out",
+    join(cwd, "confirmed-thanks.json"),
+  ]);
+  assert.equal(confirmedNotes.included, 2);
 }
 
 async function verifyProposalAndWorkspace(invoke, cwd, ledgerPath, ledger) {

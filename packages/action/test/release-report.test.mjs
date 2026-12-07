@@ -87,6 +87,110 @@ test("release-report rejects wrong checkouts and unsafe or already existing file
   await assert.rejects(readFile(env.GITHUB_OUTPUT), { code: "ENOENT" });
 });
 
+test("a confirmed release scope works in the Action without passing the local decisions to it", async (t) => {
+  const { root, ledger, env } = await checkout(t);
+  await writeFile(ledger, JSON.stringify(record(42, "11", "parser-owner", "sample/core")));
+  const base = "a".repeat(40);
+  const head = "b".repeat(40);
+  await writeFile(
+    join(root, "review.json"),
+    JSON.stringify({
+      schemaVersion: "clarissimi.release-scope-review/v1",
+      repository: "sample/core",
+      base: { tag: "v1", sha: base },
+      head: { tag: "v2", sha: head },
+      comparison: { total: 1, inspected: 1, coverage: "complete" },
+      commits: [{ sha: head, status: "unmatched", candidates: [] }],
+      scopes: [],
+    }),
+  );
+  let output = "";
+  const io = {
+    cwd: root,
+    env: {},
+    stdout: (part) => {
+      output += part;
+    },
+    stderr: assert.fail,
+  };
+  assert.equal(
+    await runCli(["release-scope-confirm", "--review", "review.json", "--template"], io),
+    0,
+  );
+  const decisions = {
+    ...JSON.parse(output),
+    decisions: [
+      { commit: head, action: "include", pullRequest: 42, reason: "Maintainer traced the merge." },
+    ],
+  };
+  await writeFile(join(root, "decisions.json"), JSON.stringify(decisions));
+  assert.equal(
+    await runCli(
+      [
+        "release-scope-confirm",
+        "--review",
+        "review.json",
+        "--decisions",
+        "decisions.json",
+        "--out-dir",
+        "confirmed",
+      ],
+      io,
+    ),
+    0,
+  );
+  await rm(join(root, "confirmed/confirmed.json"));
+  const result = await run({ ...env, INPUT_RELEASE_SCOPE_PATH: "confirmed/scope-001.json" });
+  assert.equal(result.code, 0);
+  assert.deepEqual(JSON.parse(result.stdout).releaseIncludedPullRequests, [42]);
+  assert.match(
+    await readFile(join(root, "artifacts/thanks.md"), "utf8"),
+    /Helped validate the parser/,
+  );
+  assert.doesNotMatch(
+    await readFile(env.GITHUB_STEP_SUMMARY, "utf8"),
+    /Maintainer traced the merge/,
+  );
+});
+
+test("the shared scope parser keeps date-based CLI selection and Action repository requirements", async (t) => {
+  const { root, ledger, env } = await checkout(t);
+  await writeFile(ledger, "");
+  const path = join(root, env.INPUT_RELEASE_SCOPE_PATH);
+  const scope = scopeDocument("..");
+  delete scope.repositories[0].pullRequests;
+  await writeFile(path, JSON.stringify(scope));
+  const io = { cwd: root, env: {}, stdout: () => {}, stderr: assert.fail };
+  assert.equal(
+    await runCli(
+      [
+        "release-notes",
+        "--scope",
+        env.INPUT_RELEASE_SCOPE_PATH,
+        "--from",
+        "2026-12-01",
+        "--until",
+        "2026-12-31",
+        "--out",
+        "date.json",
+      ],
+      io,
+    ),
+    0,
+  );
+  assert.equal(
+    JSON.parse(await readFile(join(root, "date.json"), "utf8")).schemaVersion,
+    "clarissimi.release-notes/v1",
+  );
+  assert.equal((await run(env)).code, 1);
+  scope.repositories[0].pullRequests = [42];
+  scope.repositories.push({ path: "../another", repository: "sample/another", pullRequests: [44] });
+  await writeFile(path, JSON.stringify(scope));
+  const multiple = await run(env);
+  assert.equal(multiple.code, 1);
+  assert.match(multiple.stderr, /exactly one repository/);
+});
+
 async function run(env) {
   let stdout = "";
   let stderr = "";

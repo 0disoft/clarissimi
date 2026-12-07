@@ -5,7 +5,7 @@ import { CliUsageError } from "./args.js";
 
 export const MAX_DRAFT_BYTES = 512 * 1024;
 
-export function contentSha256(value: string): string {
+export function contentSha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
 }
 

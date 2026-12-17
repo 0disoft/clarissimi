@@ -110,8 +110,11 @@ export async function readScopedLedger(
   );
 }
 
-export function readLedgerIdentities(path: string) {
-  return readStreamedLedger(path, readContributionIdentities);
+export function readLedgerIdentities(
+  path: string,
+  visit?: Parameters<typeof readContributionIdentities>[1],
+) {
+  return readStreamedLedger(path, (chunks) => readContributionIdentities(chunks, visit));
 }
 
 async function readStreamedLedger<T>(

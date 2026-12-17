@@ -7,6 +7,8 @@ import {
   ASSESSMENT_SCHEMA_VERSION,
   type ClaimEvidenceLink,
   type ContributionAssessment,
+  type ContributorIdentity,
+  type EvidenceRef,
   type RecognitionSource,
 } from "@clarissimi/schemas";
 
@@ -37,6 +39,42 @@ export function prepareCandidateDraft(
       },
     ];
   });
+  return prepareEvidenceDraft(candidate.contributor, source, candidate.evidenceRefs, claims);
+}
+
+export function prepareLinkedDraft(
+  contributor: ContributorIdentity,
+  source: RecognitionSource,
+  ref: EvidenceRef,
+) {
+  const label = ref.kind === "issue" ? "issue" : "PR";
+  const link = `${label} #${ref.id}`;
+  return prepareEvidenceDraft(
+    contributor,
+    source,
+    [ref],
+    [
+      {
+        field: "evidenceSummary",
+        text: `GitHub lists this account as the author of ${link}. A maintainer linked it to PR #${source.pullRequestNumber}.`,
+        evidenceRefIndexes: [0],
+      },
+      {
+        field: "publicRecognitionText",
+        text: `Thank you for contributing ${link} in connection with PR #${source.pullRequestNumber}.`,
+        evidenceRefIndexes: [0],
+      },
+    ],
+  );
+}
+
+function prepareEvidenceDraft(
+  contributor: ContributorIdentity,
+  source: RecognitionSource,
+  evidenceRefs: readonly EvidenceRef[],
+  claims: ClaimEvidenceLink[],
+) {
+  const pr = `PR #${source.pullRequestNumber}`;
   const text = (field: ClaimEvidenceLink["field"]) =>
     claims
       .filter((claim) => claim.field === field)
@@ -44,12 +82,12 @@ export function prepareCandidateDraft(
       .join(" ");
   const assessment: ContributionAssessment = {
     schemaVersion: ASSESSMENT_SCHEMA_VERSION,
-    contributor: candidate.contributor,
+    contributor,
     contributionType: "other",
     affectedArea: pr,
     impactLevel: "low",
     evidenceSummary: text("evidenceSummary"),
-    evidenceRefs: candidate.evidenceRefs,
+    evidenceRefs,
     claimEvidenceLinks: claims,
     suggestedBadge: "Contributor",
     publicRecognitionText: text("publicRecognitionText"),

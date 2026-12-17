@@ -305,6 +305,24 @@ When a batch fails, fix the reported problem and resume. If a writer dies while 
 the owner of a remaining sibling lock before removing it. Changed confirmations or modified
 plan files require a new work directory. Work receipts detect drift in trusted local files.
 
+`recognition-gaps --work-dir <directory>` reads managed planning work offline. It combines
+verified batch indexes, completed checkpoint lookups, approved ledger identities and current
+inbox entries within the confirmed scope. Each repository, PR and GitHub ID counts once.
+Pass up to 25 pairs of `--review <path> --decisions <path>` in matching order. Decisions
+must match every reviewed filename and digest. Deferred and revision-requested entries
+must still match the inbox. Repeated entries and unrelated drafts are rejected. A recorded
+identity takes precedence. An approval choice alone cannot make a contribution recorded.
+With multiple pending drafts, a request for changes takes priority and deferral requires
+every draft to be deferred. No review input means pending drafts stay pending.
+
+`recognition-link --work-dir <directory> --repo <owner/name> --pr <number> --account-id <id>
+--evidence <url>` stages one draft for a confirmed merged PR. Both resources must be
+publicly readable without a token. Supply the canonical GitHub URL of a different issue
+or PR in the same repository. Only the verified evidence author is eligible. This command
+does not infer relevance from text or retain the issue body. It checks the ledger and
+standard inbox again under the ledger lock and writes exclusively. Use the existing review
+and approval workflow. No provider request, public output or remote write occurs.
+
 `release-status --work-dir <directory>` reads the confirmations, batch results, checkpoints,
 ledger and inbox offline. It counts repository/PR/account entries in saved indexes, including
 partial results. Lookups interrupted before index publication appear only in checkpoint counts.

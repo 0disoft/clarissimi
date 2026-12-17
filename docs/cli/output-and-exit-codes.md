@@ -125,6 +125,15 @@ A partial lookup can return success with an incomplete batch. Unavailable PRs an
 errors retain the single-batch exit codes. The local `clarissimi.release-work/v1` manifest
 is limited to 1 MiB, each managed plan or index to 32 MiB and each checkpoint to 8 MiB.
 
+`recognition-gaps --json` emits `clarissimi.recognition-gaps/v1`. The report lists distinct
+`accounts`, contribution `entries` and `counts` by status (`recorded`, `pending_review`,
+`deferred`, `request_changes`, `unrecorded`, `unknown`). The `incomplete` array lists PRs
+with partial, unavailable or missing collection separately. The `partial` array covers
+incomplete confirmations. A successful inspection exits 0 even with gaps. Invalid input
+or stale decisions exit 1. `recognition-link --json` reports the source, account, evidence
+URL and staged draft paths. Invalid arguments exit 1, GitHub failures 4, mismatched
+evidence or ineligible identities 6 and local write failures 7.
+
 `release-status --json` emits `clarissimi.release-status/v1` with checkpoint counts, inventory
 states, recognition counts, changes since planning, partial confirmations, review and handoff
 findings, `nextAction` and `resumeArgs` (an argument array or null). A successful inspection

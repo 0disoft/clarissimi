@@ -40,6 +40,7 @@ function plannedCandidates(
   )
     throw invalid;
   const candidates = [];
+  const coverage = new Map<string, { status: string; reasons: string[] }>();
   const seen = new Set<string>();
   for (const repo of value.repositories as unknown[]) {
     if (!object(repo) || typeof repo.repository !== "string" || !Array.isArray(repo.pullRequests))
@@ -57,19 +58,63 @@ function plannedCandidates(
       const key = repository + "#" + number;
       if (seen.has(key)) throw invalid;
       seen.add(key);
+      if (pr.status !== "complete" && pr.status !== "partial" && pr.status !== "unavailable")
+        throw invalid;
+      const flags = pr.coverage;
+      const reasons = object(flags)
+        ? Object.keys(flags).filter((name) => Boolean(flags[name]))
+        : [];
+      if (typeof pr.reason === "string") reasons.push(pr.reason);
+      coverage.set(key, { status: pr.status, reasons });
       for (const entry of pr.entries as unknown[]) {
         if (
           !object(entry) ||
           typeof entry.accountId !== "string" ||
+          typeof entry.login !== "string" ||
           typeof entry.status !== "string"
         )
           throw invalid;
-        candidates.push({ repository, number, accountId: entry.accountId, status: entry.status });
+        candidates.push({
+          repository,
+          number,
+          login: entry.login,
+          accountId: entry.accountId,
+          status: entry.status,
+        });
       }
     }
   }
   if (seen.size !== [...selected.values()].flat().length) throw invalid;
-  return candidates;
+  return { candidates, coverage };
+}
+
+export async function readPlanningBatch(
+  state: Awaited<ReturnType<typeof loadReleaseWork>>,
+  batch: number,
+) {
+  const { scope, directory } = state;
+  const { selected } = selectConfirmedBatch(scope, batch);
+  const index = await readBatchIndex(state, batch);
+
+  const checkpoint = await readRegularFile(batchProgressPath(directory, batch), MAX_PROGRESS_BYTES);
+  const lookups =
+    checkpoint === undefined
+      ? []
+      : parseConfirmedPlanProgress(
+          parseProgressJson(checkpoint),
+          confirmedBatchFingerprint(scope, batch, selected),
+          selected,
+        );
+  if (!lookups) throw new CliUsageError(`Invalid lookup checkpoint for batch ${batch}.`);
+
+  return {
+    index,
+    lookups,
+    selected,
+    planned: index
+      ? plannedCandidates(index.bytes, batch, selected)
+      : { candidates: [], coverage: new Map<string, { status: string; reasons: string[] }>() },
+  };
 }
 
 async function reviewStatus(path: string, io: CliIo, scope: ConfirmedSelection) {
@@ -111,22 +156,8 @@ export async function runReleaseStatus(args: ParsedArgs, io: CliIo) {
     const changes = [];
     const batches = [];
     for (let batch = 1; batch <= batchCount; batch++) {
-      const { selected } = selectConfirmedBatch(scope, batch);
-      const index = await readBatchIndex(state, batch);
+      const { index, lookups, planned } = await readPlanningBatch(state, batch);
       const complete = work.batches[batch - 1]?.complete ?? false;
-      const checkpoint = await readRegularFile(
-        batchProgressPath(directory, batch),
-        MAX_PROGRESS_BYTES,
-      );
-      const lookups =
-        checkpoint === undefined
-          ? []
-          : parseConfirmedPlanProgress(
-              parseProgressJson(checkpoint),
-              confirmedBatchFingerprint(scope, batch, selected),
-              selected,
-            );
-      if (!lookups) throw new CliUsageError(`Invalid lookup checkpoint for batch ${batch}.`);
       batches.push({
         batch,
         complete,
@@ -134,7 +165,7 @@ export async function runReleaseStatus(args: ParsedArgs, io: CliIo) {
         checkpointed: lookups.length,
       });
       if (!index) continue;
-      for (const item of plannedCandidates(index.bytes, batch, selected)) {
+      for (const item of planned.candidates) {
         const { repository, number, accountId } = item;
         const inventory = inventories.get(repository);
         if (!inventory) throw new CliUsageError("Batch repository is outside this release.");

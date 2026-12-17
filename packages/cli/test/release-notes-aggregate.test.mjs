@@ -405,6 +405,12 @@ test("a killed managed batch can be inspected and resumed from its last complete
   await writeFile(join(cwd, "checkouts/core/.clarissimi/contributions.jsonl"), "");
   const args = ["release-plan", "--confirmed", manifest, "--all-batches", "--work-dir", "work"];
   await interruptBatch(cwd, args);
+  const gaps = await run(cwd, ["recognition-gaps", "--work-dir", "work"]);
+  assert.equal(gaps.value.counts.unrecorded, 4);
+  assert.deepEqual(
+    gaps.value.incomplete.map((pr) => pr.pullRequestNumber),
+    [2, 3],
+  );
   const status = await run(cwd, ["release-status", "--work-dir", "work"]);
   assert.equal(status.code, 0);
   assert.equal(status.value.batches[0].checkpointed, 1);
@@ -774,3 +780,170 @@ async function run(cwd, args, fetch) {
   assert.equal(calls, 0);
   return { code, value: JSON.parse(stdout) };
 }
+
+const gapArgs = ["recognition-gaps", "--work-dir", "work"];
+const linkArgs = (account, url, pr = "1") => [
+  "recognition-link",
+  "--work-dir",
+  "work",
+  "--repo",
+  "sample/core",
+  "--pr",
+  pr,
+  "--account-id",
+  account,
+  "--evidence",
+  url,
+];
+async function gapWork(t, fail = false) {
+  const cwd = await workspace(t);
+  const manifest = await confirm(cwd, "scope", "sample/core", "checkouts/core", [1, 2, 3], fail);
+  const ledger = join(cwd, "checkouts/core/.clarissimi/contributions.jsonl");
+  await writeFile(
+    ledger,
+    [
+      record(1, "22", "sample/core"),
+      record(1, "99", "sample/core"),
+      record(45, "77", "sample/core"),
+    ]
+      .map((r) => JSON.stringify(r))
+      .join("\n") + "\n",
+  );
+  const plan = await run(
+    cwd,
+    ["release-plan", "--confirmed", manifest, "--all-batches", "--work-dir", "work"],
+    (url) => checkpointGitHub(url, { fail }),
+  );
+  assert.equal(plan.code, fail ? 4 : 0, JSON.stringify(plan.value));
+  return { cwd, ledger };
+}
+function publicEvidence(input, init) {
+  assert.equal(new Headers(init.headers).has("authorization"), false);
+  const path = new URL(input).pathname;
+  if (path.endsWith("/pulls/1")) return checkpointGitHub(input);
+  const pr = path.endsWith("/issues/8");
+  assert.ok(pr || path.endsWith("/issues/7"));
+  return Response.json({
+    number: pr ? 8 : 7,
+    title: "PRIVATE_TITLE",
+    body: "PRIVATE_BODY",
+    html_url: "https://github.com/sample/core/" + (pr ? "pull/8" : "issues/7"),
+    user: { id: pr ? 66 : 55, login: pr ? "helper" : "tester" },
+    ...(pr ? { pull_request: {} } : {}),
+  });
+}
+
+test("recognition gaps joins plans, extra approved identities, linked drafts and hash-bound decisions offline", async (t) => {
+  const { cwd, ledger } = await gapWork(t);
+  const before = await readFile(ledger, "utf8");
+  const gaps = await run(cwd, gapArgs);
+  assert.equal(gaps.code, 0, JSON.stringify(gaps.value));
+  assert.equal(gaps.value.entries.length, 13);
+  assert.equal(gaps.value.accounts, 5);
+  assert.equal(gaps.value.counts.recorded, 2);
+  assert.equal(gaps.value.counts.unrecorded, 11);
+  assert.deepEqual(gaps.value.incomplete, []);
+  const issue = linkArgs("55", "https://github.com/sample/core/issues/7");
+  for (const args of [issue, linkArgs("66", "https://github.com/sample/core/pull/8")]) {
+    const linked = await run(cwd, args, publicEvidence);
+    assert.equal(linked.code, 0, JSON.stringify(linked.value));
+    const content = await readFile(linked.value.stagedDraftPaths[0], "utf8");
+    assert.doesNotMatch(content, /PRIVATE_TITLE|PRIVATE_BODY/);
+    const draft = JSON.parse(content);
+    assert.equal(draft.maintainerApprovalStatus, "draft");
+    assert.equal(draft.evidenceRefs[0].url, args.at(-1));
+    assert.equal(draft.contributor.id, args[args.indexOf("--account-id") + 1]);
+    assert.equal((await run(cwd, args)).code, 6);
+  }
+  assert.equal((await run(cwd, gapArgs)).value.counts.pending_review, 2);
+  const review = await run(cwd, [
+    "review-drafts",
+    "--drafts-dir",
+    "checkouts/core/.clarissimi/drafts",
+    "--review",
+    "review.json",
+  ]);
+  assert.equal(review.code, 0, JSON.stringify(review.value));
+  const manifest = JSON.parse(await readFile(join(cwd, "review.json"), "utf8"));
+  const file = join(cwd, "decisions.json");
+  const decisions = {
+    schemaVersion: "clarissimi.review-decisions/v1",
+    entries: manifest.entries.map(({ filename, contentSha256 }, i) => ({
+      filename,
+      contentSha256,
+      decision: i ? "request_changes" : "defer",
+    })),
+  };
+  await writeFile(file, JSON.stringify(decisions));
+  const inspect = [...gapArgs, "--review", "review.json", "--decisions", file];
+  const checked = await run(cwd, inspect);
+  assert.equal(checked.code, 0, JSON.stringify(checked.value));
+  assert.equal(checked.value.counts.deferred, 1);
+  assert.equal(checked.value.counts.request_changes, 1);
+  assert.equal(checked.value.entries.length, 15);
+  assert.doesNotMatch(
+    JSON.stringify(checked.value),
+    /publicRecognitionText|evidenceSummary|selectionToken/,
+  );
+  assert.equal(await readFile(ledger, "utf8"), before);
+  decisions.entries[1].decision = "approve";
+  await writeFile(file, JSON.stringify(decisions));
+  const pending = await run(cwd, inspect);
+  assert.equal(pending.value.counts.pending_review, 1);
+  assert.equal(pending.value.counts.recorded, 2);
+  const imported = await run(cwd, [
+    "review-drafts",
+    "--review",
+    "review.json",
+    "--approve",
+    "--decisions",
+    file,
+    "--ledger",
+    ledger,
+    "--out-dir",
+    "checkouts/core",
+  ]);
+  assert.equal(imported.code, 0, JSON.stringify(imported.value));
+  const after = await run(cwd, inspect);
+  assert.equal(after.value.counts.deferred, 1);
+  assert.equal(after.value.counts.recorded, 3);
+  assert.equal(after.value.entries.length, 15);
+  decisions.entries[0].contentSha256 = "0".repeat(64);
+  await writeFile(file, JSON.stringify(decisions));
+  assert.equal((await run(cwd, inspect)).code, 1);
+});
+
+test("incomplete PR coverage stays separate from unknown local status and blocks duplicate links", async (t) => {
+  const { cwd, ledger } = await gapWork(t, true);
+  const report = await run(cwd, gapArgs);
+  assert.deepEqual(
+    report.value.incomplete.map((p) => p.status),
+    ["partial", "unavailable"],
+  );
+  assert.equal(report.value.partial.length, 1);
+  assert.ok(report.value.incomplete[0].reasons.includes("candidateReviewsMayBeOmitted"));
+  assert.deepEqual(report.value.incomplete[1].reasons, ["permission_denied"]);
+  const url = "https://github.com/sample/core/issues/7";
+  assert.equal((await run(cwd, linkArgs("22", url))).code, 6);
+  assert.equal((await run(cwd, linkArgs("55", url, "41"))).code, 1);
+  for (const bad of [
+    "https://github.com/sample/docs/issues/7",
+    url + "?x",
+    "http://github.com/sample/core/issues/7",
+  ])
+    assert.equal((await run(cwd, linkArgs("55", bad))).code, 1);
+  assert.equal((await run(cwd, linkArgs("66", url), publicEvidence)).code, 6);
+  assert.equal(
+    (await run(cwd, linkArgs("55", url), () => new Response(null, { status: 403 }))).code,
+    4,
+  );
+  await writeFile(ledger + ".lock", "busy");
+  const locked = await run(cwd, gapArgs);
+  assert.ok(locked.value.counts.unknown > 0);
+  assert.equal(locked.value.counts.unrecorded, 0);
+  assert.equal((await run(cwd, linkArgs("55", url))).code, 6);
+  assert.deepEqual(await readdir(join(cwd, "checkouts/core/.clarissimi")), [
+    "contributions.jsonl",
+    "contributions.jsonl.lock",
+  ]);
+});

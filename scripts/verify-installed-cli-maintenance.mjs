@@ -467,6 +467,12 @@ async function verifyInstalledScopeConfirmation({
   ]);
   assert.equal(reused.batches[0].reused, true);
   assert.equal(reused.stats.requests, 0);
+  const gaps = await invoke("recognition-gaps", ["--work-dir", work], 0, [
+    "--import",
+    "data:text/javascript,globalThis.fetch=()=>{throw Error('Unexpected network')}",
+  ]);
+  assert.equal(gaps.schemaVersion, "clarissimi.recognition-gaps/v1");
+  assert.deepEqual(gaps.incomplete, []);
   const status = await invoke("release-status", ["--work-dir", work, ...handoffFlags]);
   assert.equal(status.handoff, "verified");
   assert.equal(status.nextBatch, null);

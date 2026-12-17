@@ -441,3 +441,12 @@ Bad:
 - Provider output bypasses schema validation.
 - Action permission changes lack least-privilege review.
 - `CONTRIBUTORS.md` can duplicate entries after rebuild.
+
+## Maintainer recognition gaps
+
+Maintainers can inspect confirmed planning work offline, reconcile candidate, draft and
+ledger identities, and optionally supply matching review and decision files. Show incomplete
+PR collection separately from outstanding contributions. Never publish these classifications
+or contributor scores. Maintainers may link the verified author of a public issue or PR in
+the same repository to a confirmed merged PR. Create only an ordinary review draft, with
+no inference about the impact or relevance of the link and no automatic approval.

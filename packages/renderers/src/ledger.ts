@@ -257,8 +257,11 @@ export async function readScopedContributionRecords(
   return records;
 }
 
-export async function readContributionIdentities(chunks: AsyncIterable<Uint8Array>) {
-  const identities = await scanContributionRecords(chunks);
+export async function readContributionIdentities(
+  chunks: AsyncIterable<Uint8Array>,
+  visit?: (record: PublicContributionRecord) => void,
+) {
+  const identities = await scanContributionRecords(chunks, visit);
   return {
     recordCount: identities.size,
     has: (identity: ContributionIdentity) => identities.has(contributionIdentityKey(identity)),

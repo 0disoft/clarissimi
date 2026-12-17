@@ -563,6 +563,60 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     ],
   },
   {
+    name: "recognition-gaps",
+    description: "Inspect recognition gaps offline across managed release work.",
+    usage:
+      "clarissimi recognition-gaps --work-dir <directory> [--review <path> --decisions <path> ...] [--json]",
+    flags: [
+      {
+        name: "work-dir",
+        description: "Read managed release planning work.",
+        valueLabel: "directory",
+      },
+      {
+        name: "review",
+        description: "Reviewed draft manifest paired by order with --decisions.",
+        valueLabel: "path",
+        repeatable: true,
+      },
+      {
+        name: "decisions",
+        description: "Hash-bound decisions for one review.",
+        valueLabel: "path",
+        repeatable: true,
+      },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "recognition-link",
+    description: "Link public evidence to a confirmed PR and stage a review draft.",
+    usage:
+      "clarissimi recognition-link --work-dir <directory> --repo <owner/name> --pr <number> --account-id <id> --evidence <url> [--json]",
+    flags: [
+      {
+        name: "work-dir",
+        description: "Read managed release planning work.",
+        valueLabel: "directory",
+      },
+      { name: "repo", description: "Confirmed GitHub repository.", valueLabel: "owner/name" },
+      { name: "pr", description: "Confirmed merged PR number.", valueLabel: "number" },
+      {
+        name: "account-id",
+        description: "GitHub numeric ID of the evidence author.",
+        valueLabel: "id",
+      },
+      {
+        name: "evidence",
+        description: "Public GitHub issue or PR URL in that repository.",
+        valueLabel: "url",
+      },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
     name: "release-status",
     description: "Inspect saved release work and current local recognition without network access.",
     usage:

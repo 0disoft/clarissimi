@@ -11,7 +11,12 @@ import { renderShellCompletion } from "../dist/completion.js";
 
 const shells = process.platform === "win32" ? ["pwsh", "powershell"] : ["pwsh"];
 const cases = [
-  { input: "clarissimi rec", expected: ["recognize", "recognize-candidates"] },
+  {
+    input: "clarissimi rec",
+    expected: ["recognize", "recognize-candidates", "recognition-gaps", "recognition-link"],
+  },
+  { input: "clarissimi recognition-gaps --dec", expected: ["--decisions"] },
+  { input: "clarissimi recognition-link --ev", expected: ["--evidence"] },
   { input: "clarissimi --h", expected: ["--help"] },
   { input: "clarissimi recognize --provider ", expected: [...CONFIG_PROVIDERS] },
   { input: "clarissimi recognize --provider o", expected: ["openai-compatible"] },

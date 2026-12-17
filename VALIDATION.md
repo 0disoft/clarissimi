@@ -1,5 +1,23 @@
 # Validation
 
+## 2026-12-18 v1.26.0 recognition gaps and linked evidence
+
+Offline checks reconciled plans, interrupted checkpoints, inbox drafts and approved records.
+A mixed review kept an approval pending until import and left the deferred draft private.
+Tests rejected stale decision digests, mismatched evidence authors, unrelated PRs and
+duplicate links. Missing review data and failed PR reads remained separate from unknown
+local inventory. Public issue and PR fixtures produced review drafts without body text.
+
+Separate CLI checks combined three overlapping confirmations across two repositories
+into 20 distinct contributions for four accounts. Simultaneous links produced one draft.
+A ledger entry added during GitHub collection prevented a second draft.
+
+Windows check passed 1,232 tests with four POSIX skips after updating the expected
+PowerShell completion list for the new commands. Both PowerShell variants also completed
+the new options. Build, typecheck, installed CLI, lint, format, docs, smoke, migration
+and Action bundle checks passed. Ubuntu WSL was compacting. Linux, macOS, hosted CI,
+live GitHub, provider and publication checks were outside this run.
+
 ## 2026-12-18 v1.25.0 segmented release ranges
 
 A 501-commit fixture exhausted 130 requests after 3 tag reads, 21 comparison pages

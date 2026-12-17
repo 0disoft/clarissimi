@@ -21,13 +21,23 @@ type Ledger =
   | {
       readonly status: "unavailable" | "unstable" | "unreadable" | "missing" | "invalid";
     };
+export type InventoryActor = {
+  repository: string;
+  number: number;
+  accountId: string;
+  login: string;
+};
 interface LocalRecognition {
+  readonly actors?: readonly InventoryActor[];
   readonly ledger: Ledger;
   readonly inbox: Inbox;
   readonly drafts: ReadonlyMap<string, { filename: string; approval: "approved" | "draft" }[]>;
 }
 
-export async function observeReleaseInventory(root: string): Promise<LocalRecognition> {
+export async function observeReleaseInventory(
+  root: string,
+  scope?: { repository: string; pullRequests: readonly number[] },
+): Promise<LocalRecognition> {
   try {
     if (!(await stat(root)).isDirectory()) return unavailableInventory("unavailable");
   } catch {
@@ -36,7 +46,9 @@ export async function observeReleaseInventory(root: string): Promise<LocalRecogn
   const { result, status } = await observeWorkspaceComparison(
     root,
     (stable) =>
-      stable ? readReleaseInventory(root) : Promise.resolve(unavailableInventory("unstable")),
+      stable
+        ? readReleaseInventory(root, undefined, scope)
+        : Promise.resolve(unavailableInventory("unstable")),
     [CONTRIBUTIONS_JSONL_PATH, DRAFTS_DIR_PATH],
   );
   return status === "stable" ? result : unavailableInventory(status);
@@ -45,23 +57,53 @@ export async function observeReleaseInventory(root: string): Promise<LocalRecogn
 export async function readReleaseInventory(
   root: string,
   read?: ReadIndexedLedger,
+  scope?: { repository: string; pullRequests: readonly number[] },
 ): Promise<LocalRecognition> {
   const drafts = new Map<string, { filename: string; approval: "approved" | "draft" }[]>();
+  const selected = new Set(scope?.pullRequests);
+  const recorded: InventoryActor[] = [];
+  const pending: InventoryActor[] = [];
+  const collect = (
+    list: InventoryActor[],
+    { source, contributor }: Identity & { contributor: { login: string } },
+  ) => {
+    if (
+      scope &&
+      source.repository.toLowerCase() === scope.repository &&
+      selected.has(source.pullRequestNumber)
+    )
+      list.push({
+        repository: scope.repository,
+        number: source.pullRequestNumber,
+        accountId: contributor.id,
+        login: contributor.login,
+      });
+  };
   const [ledger, inbox] = await Promise.all([
     inspectLedger(async () => {
-      if (read === undefined) return readLedgerIdentities(join(root, CONTRIBUTIONS_JSONL_PATH));
+      if (read === undefined)
+        return readLedgerIdentities(
+          join(root, CONTRIBUTIONS_JSONL_PATH),
+          scope ? (record) => collect(recorded, record) : undefined,
+        );
       const indexed = await read();
       indexed.append([]);
       return { recordCount: indexed.records.length, has: (identity) => indexed.has(identity) };
     }),
     inspectReviewInbox(join(root, DRAFTS_DIR_PATH), (filename, assessment, approval) => {
+      if (scope) collect(pending, assessment);
       const key = contributionIdentityKey(assessment);
       const entries = drafts.get(key) ?? [];
       entries.push({ filename, approval });
       drafts.set(key, entries);
     }),
   ]);
-  return { ledger, inbox, drafts };
+  return {
+    ledger,
+    inbox,
+    drafts,
+    ...(scope ? { actors: ledger.status === "valid" ? [...pending, ...recorded] : pending } : {}),
+  };
 }
 
 export function recognitionStatus(inventory: LocalRecognition, identity: Identity) {

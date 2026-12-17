@@ -162,3 +162,7 @@ reuse the renderer comparison policy while retaining their own path and input va
 - Planned packages gain implementation before an ADR or package ownership update names the boundary.
 - Provider or GitHub packages bypass `packages/redaction` before crossing external trust boundaries.
 - CLI, Action, or provider packages duplicate core policy instead of importing it.
+
+The CLI reconciles private recognition gap reports and stages explicit links. GitHub owns
+anonymous evidence and actor verification. Renderers stream validated ledger identities.
+Manual links use the existing merged PR source and ordinary assessment approval contract.

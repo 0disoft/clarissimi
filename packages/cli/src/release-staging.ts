@@ -56,7 +56,7 @@ import type { SelectedReleaseTargets } from "./saved-release-plan.js";
 const RECHECK_MESSAGE =
   "A selection is no longer eligible. Refresh the release plan and review the current recognition status before staging.";
 
-class ReleaseSelectionChangedError extends Error {}
+export class ReleaseSelectionChangedError extends Error {}
 
 type Inventory = Awaited<ReturnType<typeof observeReleaseInventory>>;
 
@@ -79,30 +79,14 @@ export async function stageReleaseSelection(
   let writing = false;
   try {
     const findActor = releaseActorLookup(repo, client);
-    const inbox = await canonicalFilePath(join(repo.root, DRAFTS_DIR_PATH));
-    if (!isWithinDirectory(repo.root, inbox) || pathKey(repo.root) === pathKey(inbox))
-      throw new CliUsageError(
-        "Release staging requires the standard inbox within the selected checkout.",
-      );
+    const inbox = await releaseInbox(repo);
     const prepare = releaseDraftPreparer(repo, client, args, io);
     const stage = async (
       actors: readonly ReleaseActor[],
       drafts: readonly { path: string; content: string }[],
     ) => {
       writing = true;
-      await withLedgerOutputLocks(
-        join(repo.root, CONTRIBUTIONS_JSONL_PATH),
-        undefined,
-        async (read) => {
-          const current = await readReleaseInventory(repo.root, read);
-          if (
-            actors.some((actor) => recognitionStatus(current, actor).status !== "unrecorded") ||
-            pathKey(await canonicalFilePath(join(repo.root, DRAFTS_DIR_PATH))) !== pathKey(inbox)
-          )
-            throw new ReleaseSelectionChangedError(RECHECK_MESSAGE);
-          await writeCandidateDrafts(drafts, stagedDraftPaths);
-        },
-      );
+      await stageUnrecordedDrafts(repo, inbox, actors, drafts, stagedDraftPaths);
       writing = false;
     };
     if (progress === undefined) {
@@ -392,4 +376,36 @@ function verifyReleaseDraft(
       `Saved draft does not match the selected account and PR #${target.number}.`,
     );
   return draft;
+}
+
+export async function releaseInbox(repo: ReleaseRepository) {
+  const inbox = await canonicalFilePath(join(repo.root, DRAFTS_DIR_PATH));
+  if (!isWithinDirectory(repo.root, inbox) || pathKey(repo.root) === pathKey(inbox))
+    throw new CliUsageError(
+      "Release staging requires the standard inbox within the selected checkout.",
+    );
+
+  return inbox;
+}
+
+export async function stageUnrecordedDrafts(
+  repo: ReleaseRepository,
+  inbox: string,
+  actors: readonly Pick<ReleaseActor, "source" | "contributor">[],
+  drafts: readonly { path: string; content: string }[],
+  stagedDraftPaths: string[],
+) {
+  await withLedgerOutputLocks(
+    join(repo.root, CONTRIBUTIONS_JSONL_PATH),
+    undefined,
+    async (read) => {
+      const current = await readReleaseInventory(repo.root, read);
+      if (
+        actors.some((actor) => recognitionStatus(current, actor).status !== "unrecorded") ||
+        pathKey(await canonicalFilePath(join(repo.root, DRAFTS_DIR_PATH))) !== pathKey(inbox)
+      )
+        throw new ReleaseSelectionChangedError(RECHECK_MESSAGE);
+      await writeCandidateDrafts(drafts, stagedDraftPaths);
+    },
+  );
 }

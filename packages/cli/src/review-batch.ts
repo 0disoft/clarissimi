@@ -166,6 +166,25 @@ export async function runReviewDrafts(args: ParsedArgs, io: CliIo): Promise<CliE
   }
 }
 
+export async function inspectReviewDecisions(
+  reviewPath: string,
+  decisionsPath: string,
+  cwd: string,
+) {
+  const manifest = parseManifest(await readBoundedJson(reviewPath, MAX_MANIFEST_BYTES));
+  const draftsDir = await canonicalFilePath(resolveFromCwd(cwd, manifest.draftsDir));
+  const decisions = await readDecisions(decisionsPath, manifest);
+  const entries = [];
+  for (const entry of manifest.entries) {
+    assertReviewedHash(entry.assessment, entry.contentSha256);
+    const decision = decisions.get(entry.filename);
+    if (decision !== "approve")
+      assertReviewedHash(await readInboxDraft(draftsDir, entry.filename), entry.contentSha256);
+    entries.push({ ...entry, decision });
+  }
+  return { draftsDir, entries };
+}
+
 export async function inspectSavedReview(reviewPath: string, cwd: string) {
   const manifest = parseManifest(await readBoundedJson(reviewPath, MAX_MANIFEST_BYTES));
   const draftsDir = await canonicalFilePath(resolveFromCwd(cwd, manifest.draftsDir));

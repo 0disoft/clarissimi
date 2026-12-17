@@ -209,6 +209,20 @@ approved records offline. Add `--review review.json` to compare a pending review
 or `--handoff release-report/handoff.json` to detect a report that has fallen behind the ledger.
 Use a fresh work directory to refresh completed GitHub lookups.
 
+Inspect candidate gaps locally. To see deferred or revision-requested drafts, provide the
+review manifest and its exported decisions together. To stage missing evidence, verify the
+connection yourself and use the public issue or PR author's numeric GitHub ID.
+
+```sh
+clarissimi recognition-gaps --work-dir .release --json
+clarissimi recognition-gaps --work-dir .release --review review.json --decisions decisions.json
+clarissimi recognition-link --work-dir .release --repo owner/core --pr 42 --account-id 123456 --evidence https://github.com/owner/core/issues/7
+```
+
+The link creates an ordinary draft in the target checkout. Review it with `review-drafts`
+before approving it. The gap report is private maintainer data. A missing PR lookup can
+hide additional people even when every known account has already been recognized.
+
 Combine split scopes or multiple checkouts by repeating `--confirmed`:
 
 ```sh

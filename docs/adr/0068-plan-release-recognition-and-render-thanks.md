@@ -246,3 +246,11 @@ against the whole observed set. Persist progress independently of the final dire
 Only exact, complete comparisons with no outstanding decisions can confirm complete
 coverage. Limit each invocation to at most 1,050 requests. Reuse v1 scope parts of up to
 25 PRs and the existing aggregate identity and coverage policies.
+
+## Reconcile recognition gaps and explicit evidence
+
+Use the managed work fingerprint, batch receipts and checkpoints. Match by repository,
+PR and stable GitHub account ID. Recorded identities take precedence over inbox decisions.
+An approval choice alone does not prove a ledger entry. Keep missing and partial reads
+visible even when there are no candidates. Recheck explicit evidence anonymously and
+stage under the same ledger lock and inbox constraints as release planning.

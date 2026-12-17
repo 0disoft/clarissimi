@@ -54,6 +54,8 @@ import { runReleaseDraftCompose } from "./release-draft-compose.js";
 import { runReleaseHandoffVerify } from "./release-handoff.js";
 import { runReleaseNotesAggregate } from "./release-notes-aggregate.js";
 import { runReleaseReportDiff } from "./release-report-diff.js";
+import { runRecognitionGaps } from "./recognition-gaps.js";
+import { runRecognitionLink } from "./recognition-link.js";
 import { runReleaseStatus } from "./release-status.js";
 import { runReleasePlan } from "./release-plan.js";
 import { runReleaseScopeDraft } from "./release-scope-draft.js";
@@ -134,6 +136,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<CliExi
         return await runRecognize(args, io);
       case "recognize-candidates":
         return await runRecognizeCandidates(args, io);
+      case "recognition-gaps":
+        return await runRecognitionGaps(args, io);
+      case "recognition-link":
+        return await runRecognitionLink(args, io);
       case "release-status":
         return await runReleaseStatus(args, io);
       case "release-plan":

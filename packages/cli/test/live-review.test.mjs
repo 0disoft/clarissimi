@@ -1089,3 +1089,46 @@ test("live CLI persists assessing before POST and requires explicit retry after 
     assert.equal(await readFile(progress, "utf8"), saved);
   });
 });
+
+test("offline resume restores missing ready bytes but never recreates a removed staged draft", async () => {
+  await withTemp(async (cwd) => {
+    const args = ["recognize", "--repo", "sample/project", "--prs", "42", "--mode", "stage-draft"];
+    const existing = await run(args, cwd, githubApi().fetch);
+    assert.equal(existing.code, 0, existing.stdout);
+    const [path] = existing.value.stagedDraftPaths;
+    await writeFile(path, "maintainer content");
+    const progress = join(cwd, "progress.json");
+    const batch = [...args, "--progress", progress];
+    const conflict = await run(batch, cwd, githubApi().fetch);
+    assert.equal(conflict.code, 1, conflict.stdout);
+    const [ready] = JSON.parse(await readFile(progress, "utf8")).entries;
+    assert.equal(ready.status, "ready");
+    assert.equal(ready.filename, basename(path));
+    assert.equal(createHash("sha256").update(ready.draft).digest("hex"), ready.sha256);
+    const backup = join(cwd, "original.txt");
+    await rename(path, backup);
+    const offline = githubApi();
+    const resume = () => run([...batch, "--resume"], cwd, offline.fetch);
+    const restored = await resume();
+    assert.equal(restored.code, 0, restored.stdout);
+    assert.deepEqual(restored.value.stagedDraftPaths, [path]);
+    assert.deepEqual(await readFile(path), Buffer.from(ready.draft, "utf8"));
+    const staged = await readFile(progress, "utf8");
+    assert.deepEqual(JSON.parse(staged).entries, [
+      {
+        status: "staged",
+        filename: ready.filename,
+        sha256: ready.sha256,
+        collectionCoverage: ready.collectionCoverage,
+      },
+    ]);
+    await rm(path);
+    const missing = await resume();
+    assert.equal(missing.code, 1, missing.stdout);
+    assert.match(missing.value.message, /missing or differs from saved progress/);
+    await assert.rejects(readFile(path), { code: "ENOENT" });
+    assert.equal(await readFile(progress, "utf8"), staged);
+    assert.equal(await readFile(backup, "utf8"), "maintainer content");
+    assert.deepEqual(offline.requests, []);
+  });
+});

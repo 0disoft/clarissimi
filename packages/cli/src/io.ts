@@ -285,8 +285,10 @@ export async function writeTextFilesAtomically(
     }
     // Prepare recovery copies before changing any output. Keep large ledgers on
     // disk instead of duplicating them in process memory.
+    // A standalone checkpoint has no later replacement that could require rollback.
+    const standaloneCheckpoint = options.singleFileCheckpoint && staged.length === 1;
     for (const entry of staged) {
-      if (!destinationModes.has(entry.destination)) continue;
+      if (standaloneCheckpoint || !destinationModes.has(entry.destination)) continue;
       const backupPath = join(dirname(entry.destination), `.${randomUUID()}.clarissimi-backup`);
       entry.backupPath = backupPath;
       try {
@@ -352,6 +354,7 @@ export async function writeTextFilesAtomically(
 }
 
 export interface AtomicWriteOptions {
+  readonly singleFileCheckpoint?: boolean;
   readonly writeFile?: typeof writeFile;
   readonly chmod?: typeof chmod;
   readonly copyFile?: typeof copyFile;

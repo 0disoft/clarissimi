@@ -480,3 +480,29 @@ test("chmod failure preserves every original output and removes staged files", a
     assert.deepEqual((await readdir(dir)).sort(), ["index.html", "ledger.jsonl"]);
   });
 });
+
+test("single-file checkpoints skip recovery copies and retain the last checkpoint if rename fails", async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, "progress.json");
+    const options = { singleFileCheckpoint: true, copyFile: assert.fail };
+    await writeFile(path, "previous");
+    const failure = new Error("checkpoint rename failed");
+    await assert.rejects(
+      writeTextFilesAtomically([{ path, value: "next" }], path, {
+        ...options,
+        rename: async (from, to) => {
+          assert.equal(to, path);
+          assert.equal(await readFile(from, "utf8"), "next");
+          assert.equal(await readFile(to, "utf8"), "previous");
+          throw failure;
+        },
+      }),
+      (error) => error === failure,
+    );
+    assert.equal(await readFile(path, "utf8"), "previous");
+    assert.deepEqual(await readdir(dir), ["progress.json"]);
+    await writeTextFilesAtomically([{ path, value: "next" }], path, options);
+    assert.equal(await readFile(path, "utf8"), "next");
+    assert.deepEqual(await readdir(dir), ["progress.json"]);
+  });
+});

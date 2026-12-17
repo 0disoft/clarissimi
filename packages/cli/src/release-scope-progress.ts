@@ -101,7 +101,9 @@ export async function collectReleaseScopeWithProgress(
         const text = serialize(next);
         if (Buffer.byteLength(text) > limit)
           throw new CliUsageError("Release scope progress exceeds its byte limit.");
-        await writeTextFilesAtomically([{ path, value: text }], path);
+        await writeTextFilesAtomically([{ path, value: text }], path, {
+          singleFileCheckpoint: true,
+        });
         saved = text;
         state = next;
       };

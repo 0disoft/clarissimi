@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { link, mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import fs, { link, mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 import { runActionFromEnvironment } from "../dist/index.js";
@@ -649,3 +650,65 @@ test("draft artifacts reject ambiguous inputs, overlaps and missing pairs before
   await assert.rejects(readFile(join(root, "out.md")), { code: "ENOENT" });
   await assert.rejects(readFile(join(root, "artifacts/thanks.md")), { code: "ENOENT" });
 });
+
+test("release-report rejects nested notes and summary before creating a snapshot", async (t) => {
+  const { root, ledger, env } = await checkout(t);
+  await writeFile(ledger, "");
+  const result = await run({
+    ...env,
+    INPUT_RELEASE_SNAPSHOT_PATH: "snapshot.json",
+    INPUT_SUMMARY_PATH: "artifacts/thanks.md/report.json",
+  });
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /separate file paths/);
+  await assert.rejects(readFile(join(root, "snapshot.json")), { code: "ENOENT" });
+  await assert.rejects(readFile(join(root, env.INPUT_RELEASE_NOTES_PATH)), { code: "ENOENT" });
+});
+
+for (const collision of [false, true]) {
+  test(
+    "release-report rolls back earlier artifacts on " +
+      (collision ? "concurrent summary creation" : "partial summary write"),
+    async (t) => {
+      const { root, ledger, env } = await checkout(t);
+      await writeFile(ledger, "");
+      env.INPUT_RELEASE_SNAPSHOT_PATH = "snapshot.json";
+      const summary = join(root, env.INPUT_SUMMARY_PATH);
+      const openFile = fs.open;
+      const mock = t.mock.method(fs, "open", async (path, ...args) => {
+        if (path !== summary) return openFile(path, ...args);
+        if (collision) await writeFile(summary, "other writer", { flag: "wx" });
+        const file = await openFile(path, ...args);
+        const write = file.writeFile.bind(file);
+        t.mock.method(file, "writeFile", async () => {
+          await write("partial");
+          throw Object.assign(new Error("ENOSPC during summary"), { code: "ENOSPC" });
+        });
+        return file;
+      });
+      syncBuiltinESMExports();
+      try {
+        const result = await run(env);
+        assert.equal(result.code, 4);
+        assert.match(result.stderr, collision ? /EEXIST/ : /ENOSPC/);
+      } finally {
+        mock.mock.restore();
+        syncBuiltinESMExports();
+      }
+      for (const path of [
+        env.INPUT_RELEASE_NOTES_PATH,
+        env.INPUT_RELEASE_SNAPSHOT_PATH,
+        env.GITHUB_OUTPUT,
+        env.GITHUB_STEP_SUMMARY,
+      ]) {
+        await assert.rejects(readFile(resolve(root, path)), { code: "ENOENT" });
+      }
+      if (collision) {
+        assert.equal(await readFile(summary, "utf8"), "other writer");
+        return;
+      }
+      await assert.rejects(readFile(summary), { code: "ENOENT" });
+      assert.equal((await run(env)).code, 0);
+    },
+  );
+}

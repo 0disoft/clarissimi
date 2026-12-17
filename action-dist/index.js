@@ -6989,7 +6989,7 @@ function assignOptional5(target, key, value) {
 
 // packages/action/dist/release-report.js
 import { createHash as createHash5 } from "node:crypto";
-import { lstat as lstat5, mkdir as mkdir5, realpath as realpath4, writeFile as writeFile4 } from "node:fs/promises";
+import { lstat as lstat5, mkdir as mkdir5, open as open2, realpath as realpath4, unlink } from "node:fs/promises";
 import { dirname as dirname5, isAbsolute as isAbsolute6, join as join7, relative as relative3, resolve as resolve3 } from "node:path";
 
 // packages/action/dist/output.js
@@ -7204,7 +7204,7 @@ async function runActionReleaseReport(env, io) {
     snapshotPath,
     baselinePath,
     draftPath
-  ]) || draftPath !== void 0 && overlapsOutput(draftPath, [summaryPath, notesPath, snapshotPath, baselinePath]) || snapshotPath !== void 0 && overlapsOutput(snapshotPath, [summaryPath, notesPath]) || baselinePath !== void 0 && overlapsOutput(baselinePath, [summaryPath, notesPath, snapshotPath]))
+  ]) || draftPath !== void 0 && overlapsOutput(draftPath, [summaryPath, notesPath, snapshotPath, baselinePath]) || notesPath !== void 0 && overlapsOutput(notesPath, [summaryPath]) || snapshotPath !== void 0 && overlapsOutput(snapshotPath, [summaryPath, notesPath]) || baselinePath !== void 0 && overlapsOutput(baselinePath, [summaryPath, notesPath, snapshotPath]))
     throw new ActionUsageError("Release baseline and report artifacts must use separate file paths.");
   const needsSnapshot = snapshotPath !== void 0 || baselinePath !== void 0;
   const report = await readReleaseAcknowledgments(workspace, repository, pullRequests);
@@ -7216,18 +7216,6 @@ async function runActionReleaseReport(env, io) {
     throw new ActionUsageError("Release snapshot exceeds its 32 MiB limit.");
   const markdown = report.status === "valid" ? report.markdown : void 0;
   const composed = draftPath !== void 0 && report.status === "valid" && decision === "pass" ? await composeWorkspaceDraft(workspace, draftPath, renderReleaseAcknowledgmentsSection(report.document, report.pending.length ? "partial" : "complete")) : void 0;
-  if (snapshot !== void 0 && snapshotPath !== void 0) {
-    await mkdir5(dirname5(snapshotPath), { recursive: true });
-    await writeFile4(snapshotPath, snapshot, { encoding: "utf8", flag: "wx", mode: 384 });
-  }
-  if (markdown !== void 0 && notesPath !== void 0) {
-    await mkdir5(dirname5(notesPath), { recursive: true });
-    await writeFile4(notesPath, markdown, { encoding: "utf8", flag: "wx", mode: 384 });
-  }
-  if (composed && composedPath) {
-    await mkdir5(dirname5(composedPath), { recursive: true });
-    await writeFile4(composedPath, composed.body, { encoding: "utf8", flag: "wx", mode: 384 });
-  }
   const summary = {
     ...composed && composedPath ? {
       releaseComposedPath: composedPath,
@@ -7252,11 +7240,17 @@ async function runActionReleaseReport(env, io) {
     ...snapshotPath === void 0 ? {} : { releaseSnapshotPath: snapshotPath },
     ...comparison === void 0 ? {} : { releaseComparison: comparison }
   };
-  await writeActionSummaryJson(summaryPath, summary);
+  const summaryJson = `${JSON.stringify(summary, null, 2)}
+`;
+  await writeReportArtifacts([
+    [snapshotPath, snapshot],
+    [notesPath, markdown],
+    [composedPath, composed?.body],
+    [summaryPath, summaryJson]
+  ]);
   await writeGitHubOutputs(env.GITHUB_OUTPUT, summary, summaryPath);
   await writeGitHubStepSummary(env.GITHUB_STEP_SUMMARY, summary, markdown);
-  io.stdout(`${JSON.stringify(summary, null, 2)}
-`);
+  io.stdout(summaryJson);
   if (decision === "ledger_unavailable") {
     io.stderr(`The canonical contribution ledger is ${report.status}. Release recognition could not be verified.
 `);
@@ -7267,6 +7261,40 @@ async function runActionReleaseReport(env, io) {
     return 6;
   }
   return 0;
+}
+async function writeReportArtifacts(artifacts) {
+  const created = [];
+  try {
+    for (const [path, content] of artifacts) {
+      if (path === void 0 || content === void 0)
+        continue;
+      await mkdir5(dirname5(path), { recursive: true });
+      const file = await open2(path, "wx", 384);
+      try {
+        const { dev, ino } = await file.stat({ bigint: true });
+        created.push({ path, dev, ino });
+        await file.writeFile(content, "utf8");
+      } finally {
+        await file.close();
+      }
+    }
+  } catch (error) {
+    const failures = [];
+    for (const { path, dev, ino } of created.reverse()) {
+      try {
+        const current = await lstat5(path, { bigint: true });
+        if (current.dev === dev && current.ino === ino)
+          await unlink(path);
+      } catch (cleanupError) {
+        if (cleanupError instanceof Error && "code" in cleanupError && cleanupError.code === "ENOENT")
+          continue;
+        failures.push(cleanupError);
+      }
+    }
+    if (failures.length)
+      throw new AggregateError([error, ...failures], "Release artifact rollback incomplete after " + (error instanceof Error ? error.message : String(error)));
+    throw error;
+  }
 }
 function resolveBaselinePath(workspace, value) {
   const input = readEnvInput(value);

@@ -4496,6 +4496,23 @@ async function readScopedContributionRecords(chunks, repository, pullRequests) {
   });
   return records;
 }
+function createLedgerDecoder() {
+  const decoder = new TextDecoder("utf8", { fatal: true, ignoreBOM: true });
+  return (bytes, stream = false) => {
+    try {
+      return decoder.decode(bytes, { stream });
+    } catch (error) {
+      if (!(error instanceof TypeError))
+        throw error;
+      throw new RendererValidationError("Ledger JSONL must be valid UTF-8.", [
+        { path: "$.ledger", code: "invalid_json", message: "Invalid UTF-8 in ledger JSONL." }
+      ]);
+    }
+  };
+}
+function decodeLedgerBytes(bytes) {
+  return createLedgerDecoder()(bytes);
+}
 async function scanContributionRecords(chunks, visit) {
   const identities = /* @__PURE__ */ new Map();
   let recordIndex = 0;
@@ -4527,10 +4544,10 @@ async function scanContributionRecords(chunks, visit) {
     if (firstDuplicate === void 0 && firstUnsafe === void 0)
       visit?.(record);
   };
-  const decoder = new TextDecoder("utf8", { ignoreBOM: true });
+  const decode = createLedgerDecoder();
   const fragments = [];
   for await (const chunk of chunks) {
-    const lines = decoder.decode(chunk, { stream: true }).split("\n");
+    const lines = decode(chunk, true).split("\n");
     if (lines.length === 1) {
       fragments.push(lines[0]);
       continue;
@@ -4542,7 +4559,7 @@ async function scanContributionRecords(chunks, visit) {
       acceptLine(lines[index]);
     fragments.push(lines.at(-1));
   }
-  fragments.push(decoder.decode());
+  fragments.push(decode());
   acceptLine(fragments.join(""));
   if (firstDuplicate !== void 0)
     throw firstDuplicate;
@@ -7597,7 +7614,7 @@ function validateSourceCommentInput(input) {
 async function readExistingRecognitionRecords(repositoryDir) {
   const ledgerPath = join8(repositoryDir, CONTRIBUTIONS_JSONL_PATH);
   try {
-    return IndexedContributionLedger.parse(await readFile3(ledgerPath, "utf8"));
+    return IndexedContributionLedger.parse(decodeLedgerBytes(await readFile3(ledgerPath)));
   } catch (error) {
     if (isNodeError3(error) && error.code === "ENOENT") {
       return IndexedContributionLedger.fromValues([]);

@@ -546,3 +546,24 @@ async function withTemp(task) {
     await rm(root, { recursive: true, force: true });
   }
 }
+
+test("invalid UTF-8 inside a ledger string cannot pass validation or be exported as replacement text", async () => {
+  await withTemp(async (cwd) => {
+    const item = record("alice", "1", 1);
+    await putLedger(cwd, [item]);
+    const path = join(cwd, ".clarissimi/contributions.jsonl");
+    const bytes = await readFile(path);
+    const offset = bytes.indexOf(item.publicRecognitionText);
+    assert.ok(offset >= 0);
+    bytes[offset] = 0xff;
+    await writeFile(path, bytes);
+    const result = await run(cwd, "validate-ledger");
+    assert.equal(result.code, 3);
+    assert.match(result.value.message, /UTF-8/);
+    assert.equal((await run(cwd, "rebuild", "--out-dir", "export")).code, 3);
+    await assert.rejects(readFile(join(cwd, "export/.clarissimi/contributions.jsonl")), {
+      code: "ENOENT",
+    });
+    assert.deepEqual(await readFile(path), bytes);
+  });
+});

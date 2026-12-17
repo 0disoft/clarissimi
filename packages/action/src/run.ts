@@ -6,6 +6,7 @@ import { checkExternalDraftApproval, prepareEvidenceForProvider } from "@clariss
 import {
   CONTRIBUTIONS_JSONL_PATH,
   IndexedContributionLedger,
+  decodeLedgerBytes,
   RendererValidationError,
 } from "@clarissimi/renderers";
 import {
@@ -400,7 +401,7 @@ async function readExistingRecognitionRecords(
   const ledgerPath = join(repositoryDir, CONTRIBUTIONS_JSONL_PATH);
 
   try {
-    return IndexedContributionLedger.parse(await readFile(ledgerPath, "utf8"));
+    return IndexedContributionLedger.parse(decodeLedgerBytes(await readFile(ledgerPath)));
   } catch (error) {
     if (isNodeError(error) && error.code === "ENOENT") {
       return IndexedContributionLedger.fromValues([]);

@@ -268,6 +268,24 @@ export async function readContributionIdentities(
   };
 }
 
+function createLedgerDecoder() {
+  const decoder = new TextDecoder("utf8", { fatal: true, ignoreBOM: true });
+  return (bytes?: Uint8Array, stream = false) => {
+    try {
+      return decoder.decode(bytes, { stream });
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      throw new RendererValidationError("Ledger JSONL must be valid UTF-8.", [
+        { path: "$.ledger", code: "invalid_json", message: "Invalid UTF-8 in ledger JSONL." },
+      ]);
+    }
+  };
+}
+
+export function decodeLedgerBytes(bytes: Uint8Array): string {
+  return createLedgerDecoder()(bytes);
+}
+
 async function scanContributionRecords(
   chunks: AsyncIterable<Uint8Array>,
   visit?: (record: PublicContributionRecord) => void,
@@ -298,10 +316,10 @@ async function scanContributionRecords(
     if (firstDuplicate === undefined && firstUnsafe === undefined) visit?.(record);
   };
 
-  const decoder = new TextDecoder("utf8", { ignoreBOM: true });
+  const decode = createLedgerDecoder();
   const fragments: string[] = [];
   for await (const chunk of chunks) {
-    const lines = decoder.decode(chunk, { stream: true }).split("\n");
+    const lines = decode(chunk, true).split("\n");
     if (lines.length === 1) {
       fragments.push(lines[0]!);
       continue;
@@ -312,7 +330,7 @@ async function scanContributionRecords(
     for (let index = 1; index < lines.length - 1; index += 1) acceptLine(lines[index]!);
     fragments.push(lines.at(-1)!);
   }
-  fragments.push(decoder.decode());
+  fragments.push(decode());
   acceptLine(fragments.join(""));
   // Keep the buffered reader's diagnostic precedence: row format, duplicates, then public safety.
   if (firstDuplicate !== undefined) throw firstDuplicate;

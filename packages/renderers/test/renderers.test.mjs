@@ -83,6 +83,16 @@ test("scoped ledger streams preserve UTF-8, legacy dates, blanks, and buffered v
   }
   const read = (input) => readScopedContributionRecords(chunks(input), "example/project", [42]);
   const readIdentities = (input) => readContributionIdentities(chunks(input));
+  const corrupt = Buffer.from(text);
+  const offset = corrupt.indexOf(selected.publicRecognitionText);
+  assert.ok(offset >= 0);
+  corrupt[offset + 1] = 0xff;
+  await assert.rejects(read(corrupt), /UTF-8/);
+  await assert.rejects(readIdentities(corrupt), /UTF-8/);
+  await assert.rejects(
+    readIdentities(Buffer.concat([Buffer.from(text), Buffer.from([0xe2, 0x82])])),
+    /UTF-8/,
+  );
   const expected = IndexedContributionLedger.parse(text).append([]).slice(0, 1);
   assert.deepEqual(await read(text), expected);
   assert.equal(expected[0].source.mergedAt, "2026-07-08T00:00:00.000Z");

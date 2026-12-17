@@ -1,18 +1,19 @@
 import { constants } from "node:fs";
-import { lstat, open, stat } from "node:fs/promises";
+import { lstat, open, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import {
   CONTRIBUTORS_JSON_PATH,
   CONTRIBUTORS_MARKDOWN_PATH,
   IndexedContributionLedger,
+  decodeLedgerBytes,
   readContributionIdentities,
   readScopedContributionRecords,
   STATIC_DATA_JSON_PATH,
   RendererValidationError,
 } from "@clarissimi/renderers";
 
-import { canonicalFilePath, readTextFile, withFileLock } from "./io.js";
+import { canonicalFilePath, withFileLock } from "./io.js";
 import { assertLedgerIsSeparateFromOutputs, pathKey } from "./paths.js";
 
 type LedgerReadOptions = { readonly allowMissing?: boolean };
@@ -97,7 +98,11 @@ export async function readLedgerText(
   path: string,
   options: { readonly allowMissing?: boolean } = {},
 ): Promise<string> {
-  return inspectLedgerFile(path, readTextFile, options.allowMissing ? () => "" : undefined);
+  return inspectLedgerFile(
+    path,
+    async (source) => decodeLedgerBytes(await readFile(source)),
+    options.allowMissing ? () => "" : undefined,
+  );
 }
 
 export async function readScopedLedger(

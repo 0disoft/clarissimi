@@ -5,6 +5,7 @@ export {
   assertRepositorySafePublicRecord,
   assertUniqueContributionRecords,
   contributionIdentityKey,
+  decodeLedgerBytes,
   parseContributionsJsonl,
   readContributionIdentities,
   readScopedContributionRecords,

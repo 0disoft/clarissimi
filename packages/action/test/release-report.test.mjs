@@ -712,3 +712,38 @@ for (const collision of [false, true]) {
     },
   );
 }
+
+test("release-report rollback preserves a replacement at an already written notes path", async (t) => {
+  const { root, ledger, env } = await checkout(t);
+  await writeFile(ledger, "");
+  env.INPUT_RELEASE_SNAPSHOT_PATH = "snapshot.json";
+  const notes = join(root, env.INPUT_RELEASE_NOTES_PATH);
+  const summary = join(root, env.INPUT_SUMMARY_PATH);
+  const replacement = join(root, "replacement.md");
+  await writeFile(replacement, "other run");
+  const openFile = fs.open;
+  const mock = t.mock.method(fs, "open", async (path, ...args) => {
+    if (path !== summary) return openFile(path, ...args);
+    await fs.rename(replacement, notes);
+    throw Object.assign(new Error("ENOSPC opening summary"), { code: "ENOSPC" });
+  });
+  syncBuiltinESMExports();
+  try {
+    const result = await run(env);
+    assert.equal(result.code, 4);
+    assert.match(result.stderr, /ENOSPC opening summary/);
+    assert.equal(result.stdout, "");
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(await readFile(notes, "utf8"), "other run");
+  for (const path of [
+    join(root, env.INPUT_RELEASE_SNAPSHOT_PATH),
+    summary,
+    env.GITHUB_OUTPUT,
+    env.GITHUB_STEP_SUMMARY,
+  ]) {
+    await assert.rejects(readFile(path), { code: "ENOENT" });
+  }
+});

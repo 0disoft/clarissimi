@@ -1580,6 +1580,7 @@ async function requestJson(fetchImpl, token, url, timeoutMs, maxResponseBytes) {
   if (normalizedToken !== void 0 && normalizedToken.length > 0) {
     headers.Authorization = `Bearer ${normalizedToken}`;
   }
+  let failedResponse;
   try {
     return await withTimeout(timeoutMs, async (signal) => {
       const response = await fetchImpl(url, {
@@ -1587,6 +1588,8 @@ async function requestJson(fetchImpl, token, url, timeoutMs, maxResponseBytes) {
         headers,
         signal
       });
+      if (!response.ok)
+        failedResponse = response;
       const text = await readBoundedResponseText(response, maxResponseBytes);
       const body = parseOptionalJson(text);
       if (response.ok) {
@@ -1598,6 +1601,8 @@ async function requestJson(fetchImpl, token, url, timeoutMs, maxResponseBytes) {
     if (error instanceof GitHubApiClientError) {
       throw error;
     }
+    if (failedResponse !== void 0)
+      throw mapGitHubApiError(failedResponse, void 0);
     if (error instanceof RequestTimeoutError) {
       throw new GitHubApiClientError("timeout", "GitHub API request timed out.");
     }

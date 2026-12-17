@@ -445,3 +445,27 @@ test("partial pagination uses stable page sizes and stops at the requested count
   assert.equal(comments[124].id, 124);
   assert.equal(requests.length, 2);
 });
+
+test("interrupted rate limit bodies preserve the retry budget for later server errors", async () => {
+  const request = { repository: "sample/project", pullRequestNumber: 42 };
+  const statuses = [429, 403, 503, 503];
+  const client = createGitHubApiClient({
+    transientReadRetries: 1,
+    fetch: async () => {
+      const status = statuses.shift();
+      if (status === 503) return new Response(null, { status });
+      const body = new ReadableStream({
+        start(controller) {
+          controller.error(new Error("disconnected"));
+        },
+      });
+      return new Response(body, { status, headers: { "x-ratelimit-remaining": "0" } });
+    },
+  });
+  await assert.rejects(client.getPullRequest(request), { code: "rate_limited" });
+  assert.equal(statuses.length, 3);
+  await assert.rejects(client.getPullRequest(request), { code: "rate_limited" });
+  assert.equal(statuses.length, 2);
+  await assert.rejects(client.getPullRequest(request), { code: "server_error" });
+  assert.deepEqual(statuses, []);
+});

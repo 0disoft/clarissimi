@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { createDraftApprovalSnapshot } from "@clarissimi/core";
 
+import { inspectReviewInbox } from "../dist/review-batch.js";
 import { runCli } from "../dist/index.js";
 import { observeWorkspaceComparison } from "../dist/workspace-observation.js";
 
@@ -594,5 +595,32 @@ test("byte comparisons distinguish literal replacement text from malformed outpu
     assert.equal(status.code, 8);
     assert.deepEqual(status.value.repositories[0].outputs.staleFiles, ["CONTRIBUTORS.md"]);
     assert.deepEqual(await readFile(path), changed);
+  });
+});
+
+test("inbox scans preserve observation order and isolate failures across read batches", async () => {
+  await withTemp(async (cwd) => {
+    const names = Array.from({ length: 19 }, (_, i) => String(i).padStart(2, "0") + ".json");
+    for (const [index, name] of names.entries()) {
+      const draft = { ...record("alice", "1", index + 1), maintainerApprovalStatus: "draft" };
+      await writeFile(
+        join(cwd, name),
+        index === 7 || index === 16 ? "invalid" : JSON.stringify(draft),
+      );
+    }
+    const observed = [];
+    const result = await inspectReviewInbox(cwd, (name, assessment, approval) => {
+      observed.push([name, assessment.source.pullRequestNumber, approval]);
+    });
+    assert.deepEqual(result, {
+      status: "invalid",
+      pending: 17,
+      approved: 0,
+      invalid: ["07.json", "16.json"],
+    });
+    assert.deepEqual(
+      observed,
+      names.flatMap((name, i) => (i === 7 || i === 16 ? [] : [[name, i + 1, "draft"]])),
+    );
   });
 });

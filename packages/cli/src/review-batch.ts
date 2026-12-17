@@ -45,6 +45,7 @@ import { assertConfigIsSeparateFromOutputs, pathKey, pathsReferToSameFile } from
 const MANIFEST_SCHEMA = "clarissimi.review-batch/v1";
 const MAX_DRAFTS = 25;
 const MAX_INBOX_FILES = 1_000;
+const INBOX_READ_BATCH_SIZE = 8;
 const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
 const HASH_DATE = "2026-10-26T00:00:00.000Z";
 
@@ -260,19 +261,31 @@ export async function inspectReviewInbox(
   let pending = 0;
   let approved = 0;
   const invalid: string[] = [];
-  for (const filename of filenames.sort()) {
-    try {
-      const assessment = await readInboxAssessment(draftsDir, filename);
-      if (isAlreadyApproved(assessment)) {
-        observe?.(filename, assessment, "approved");
-        approved += 1;
-      } else {
-        toDraftReviewRecord(assessment);
-        observe?.(filename, assessment, "draft");
-        pending += 1;
+  filenames.sort();
+  for (let start = 0; start < filenames.length; start += INBOX_READ_BATCH_SIZE) {
+    const batch = filenames.slice(start, start + INBOX_READ_BATCH_SIZE);
+    const reads = await Promise.allSettled(
+      batch.map((name) => readInboxAssessment(draftsDir, name)),
+    );
+    for (const [index, result] of reads.entries()) {
+      const filename = batch[index]!;
+      if (result.status === "rejected") {
+        invalid.push(filename);
+        continue;
       }
-    } catch {
-      invalid.push(filename);
+      const assessment = result.value;
+      try {
+        if (isAlreadyApproved(assessment)) {
+          observe?.(filename, assessment, "approved");
+          approved += 1;
+        } else {
+          toDraftReviewRecord(assessment);
+          observe?.(filename, assessment, "draft");
+          pending += 1;
+        }
+      } catch {
+        invalid.push(filename);
+      }
     }
   }
   return {

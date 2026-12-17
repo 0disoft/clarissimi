@@ -47,6 +47,18 @@ test("batch approval restores every output and draft when the ledger replacement
     assert.equal(prepared.result.manifest.entries.length, drafts.length);
     const manifest = await fs.readFile(manifestPath, "utf8");
 
+    const decisions = join(cwd, "decisions.json");
+    await fs.writeFile(
+      decisions,
+      JSON.stringify({
+        schemaVersion: "clarissimi.review-decisions/v1",
+        entries: prepared.result.manifest.entries.map(({ filename, contentSha256 }, index) => ({
+          filename,
+          contentSha256,
+          decision: index === 0 ? "approve" : "defer",
+        })),
+      }),
+    );
     const rename = fs.rename;
     const replaced = [];
     const failure = "Injected canonical ledger replacement failure.";
@@ -59,6 +71,14 @@ test("batch approval restores every output and draft when the ledger replacement
     });
     syncBuiltinESMExports();
     try {
+      const partial = await run([...approval, "--decisions", decisions], cwd);
+      assert.equal(partial.code, 7);
+      assert.equal(partial.result.message, failure);
+      assert.equal(replaced.at(-1), ledger);
+      assert.deepEqual(replaced.toSorted(), [...outputs, drafts[0]].map(({ path }) => path).sort());
+      for (const { path, content } of [...outputs, ...drafts])
+        assert.equal(await fs.readFile(path, "utf8"), content, path);
+      replaced.length = 0;
       const rejected = await run(approval, cwd);
       assert.equal(rejected.code, 7);
       assert.equal(rejected.result.ok, false);

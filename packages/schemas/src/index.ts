@@ -8,3 +8,4 @@ export * from "./release-report.js";
 export * from "./release-handoff.js";
 export * from "./release-plan-progress.js";
 export * from "./release-work.js";
+export * from "./review-decisions.js";

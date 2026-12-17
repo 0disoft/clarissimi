@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   copyFile,
   mkdir,
@@ -100,6 +101,138 @@ test("selected real PRs stage, review, approve and publish in one batch", async 
     const nextReview = await run(["review-drafts", "--review", "next-review.json"], cwd);
     assert.equal(nextReview.code, 0, nextReview.stdout);
     assert.equal(nextReview.value.manifest.entries.length, 1);
+  });
+});
+
+test("mixed review imports 16 of 20 in manifest order and preserves the other drafts", async () => {
+  await withTemp(async (cwd) => {
+    const prs = Array.from({ length: 20 }, (_, i) => i + 40).join(",");
+    const staged = await run(
+      ["recognize", "--repo", "sample/project", "--prs", prs, "--mode", "stage-draft"],
+      cwd,
+      githubApi().fetch,
+    );
+    assert.equal(staged.code, 0, staged.stdout);
+    const review = ["review-drafts", "--review", "review.json"];
+    const {
+      value: { manifest },
+    } = await run(review, cwd);
+    const entries = manifest.entries.map(({ filename, contentSha256 }, i) => ({
+      filename,
+      contentSha256,
+      decision: i < 16 ? "approve" : i < 19 ? "defer" : "request_changes",
+    }));
+    const decisionFile = join(cwd, "decisions.json");
+    const decisions = JSON.stringify({
+      schemaVersion: "clarissimi.review-decisions/v1",
+      entries: entries.toReversed(),
+    });
+    await writeFile(decisionFile, decisions);
+    const readDraft = (entry) => readFile(join(manifest.draftsDir, entry.filename), "utf8");
+    const held = await Promise.all(entries.slice(16).map(readDraft));
+    const approved = await run([...review, "--approve", "--decisions", "decisions.json"], cwd);
+    assert.equal(approved.code, 0, approved.stdout);
+    assert.equal(approved.value.imported, 16);
+    assert.deepEqual(
+      approved.value.deferred,
+      entries.slice(16, 19).map((entry) => entry.filename),
+    );
+    assert.deepEqual(approved.value.changesRequested, [entries[19].filename]);
+    const ledger = await readFile(join(cwd, ".clarissimi/contributions.jsonl"), "utf8");
+    const rows = ledger
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      rows.map((row) => row.source.pullRequestNumber),
+      manifest.entries.slice(0, 16).map((entry) => entry.assessment.source.pullRequestNumber),
+    );
+    assert.deepEqual(await Promise.all(entries.slice(16).map(readDraft)), held);
+    assert.equal(await readFile(decisionFile, "utf8"), decisions);
+    for (const entry of entries.slice(0, 16))
+      assert.equal(checkExternalDraftApproval(JSON.parse(await readDraft(entry))), "valid");
+    const pending = await run(["review-drafts", "--review", "pending.json"], cwd);
+    assert.equal(pending.value.manifest.entries.length, 4);
+    assert.equal((await run(["rebuild", "--check", "--out-dir", "."], cwd)).code, 0);
+  });
+});
+
+test("decision imports reject incomplete, unknown, duplicate and stale entries before publication", async () => {
+  await withTemp(async (cwd) => {
+    await stageBatch(cwd);
+    const review = ["review-drafts", "--review", "review.json"];
+    const {
+      value: { manifest },
+    } = await run(review, cwd);
+    const [first, second] = manifest.entries.map(({ filename, contentSha256 }, i) => ({
+      filename,
+      contentSha256,
+      decision: i ? "defer" : "approve",
+    }));
+    const path = join(cwd, "decisions.json");
+    const apply = [...review, "--approve", "--decisions", path];
+    const save = (entries) =>
+      writeFile(path, JSON.stringify({ schemaVersion: "clarissimi.review-decisions/v1", entries }));
+    assert.equal((await run([...review, "--decisions", path], cwd)).code, 1);
+    for (const entries of [
+      [],
+      [first],
+      [first, first],
+      [first, second, second],
+      [first, { ...second, filename: "other.json" }],
+      [first, { ...second, contentSha256: first.contentSha256 }],
+      [first, { ...second, decision: "accept" }],
+    ]) {
+      await save(entries);
+      assert.equal((await run(apply, cwd)).code, 1);
+    }
+    await save([{ ...first, decision: "request_changes" }, second]);
+    const held = await run(apply, cwd);
+    assert.equal(held.code, 0, held.stdout);
+    assert.equal(held.value.imported, 0);
+    const file = join(manifest.draftsDir, second.filename);
+    const draft = JSON.parse(await readFile(file, "utf8"));
+    await writeFile(
+      file,
+      JSON.stringify({ ...draft, publicRecognitionText: "Changed after review." }),
+    );
+    await save([first, second]);
+    assert.equal((await run(apply, cwd)).code, 6);
+    await assert.rejects(readFile(join(cwd, ".clarissimi/contributions.jsonl")), {
+      code: "ENOENT",
+    });
+    await assert.rejects(readFile(join(cwd, "CONTRIBUTORS.md")), { code: "ENOENT" });
+    assert.equal(
+      JSON.parse(await readFile(join(manifest.draftsDir, first.filename), "utf8"))
+        .maintainerApprovalStatus,
+      "draft",
+    );
+  });
+});
+
+test("interactive review adds a pinned offline export only on request", async () => {
+  await withTemp(async (cwd) => {
+    await stageBatch(cwd);
+    const review = await run(["review-drafts", "--review", "review.json"], cwd);
+    const rendered = await run(
+      ["render-review", "--review", "review.json", "--out", "interactive.html", "--interactive"],
+      cwd,
+    );
+    assert.equal(rendered.code, 0, rendered.stdout);
+    const html = await readFile(rendered.value.htmlPath, "utf8");
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+    const digest = createHash("sha256").update(script).digest("base64");
+    assert.ok(html.includes("sha256-" + digest));
+    assert.equal(html.match(/type="radio"/g).length, 6);
+    assert.match(html, /disabled>Download decisions/);
+    assert.match(script, /clarissimi.review-decisions\/v1/);
+    for (const entry of review.value.manifest.entries) {
+      assert.ok(html.includes('data-hash="' + entry.contentSha256 + '"'));
+      assert.ok(!script.includes(entry.filename));
+    }
+    await assert.rejects(readFile(join(cwd, ".clarissimi/contributions.jsonl")), {
+      code: "ENOENT",
+    });
   });
 });
 

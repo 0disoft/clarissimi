@@ -86,6 +86,19 @@ embedded assessment hashes before exclusively creating the HTML file. The render
 snapshot. The page has no remote assets, scripts, or approval controls. The manifest and inbox
 files are left intact for the explicit approval step, which verifies current draft content.
 
+With `render-review --interactive`, the offline HTML enables filtering and an explicit download
+through a fixed inline script pinned by its SHA-256. All entries start undecided. The export
+includes hidden entries and becomes available once each draft has a decision. Reloading clears
+unsaved choices. Only the CLI applies the downloaded file.
+
+`review-drafts --review <file> --approve --decisions <file>` requires a decision file of at most
+256 KiB. Use `schemaVersion` `clarissimi.review-decisions/v1` and an `entries` array with exactly
+one `filename`, `contentSha256` and `decision` per manifest entry. Allowed values are `approve`,
+`defer` and `request_changes`. Order is immaterial. Copy each filename and hash from the review.
+The CLI verifies all reviewed assessments and inbox drafts, imports approvals in manifest order
+and rebuilds derived files once. With zero approvals it skips publication. Other decisions stay
+in the local file and leave their drafts pending. The decision file conveys no approval on its own.
+
 ### Release plan and acknowledgments
 
 Both commands read a `clarissimi.release-scope/v1` JSON file of at most 256 KiB with distinct local

@@ -93,6 +93,19 @@ model provider for this step. The draft starts with general contribution type `o
 a fresh manifest and render that review again. Use a separate invocation for the author's draft
 or for resumable live staging.
 
+To approve part of a review, open the interactive page and choose **Approve**, **Defer** or
+**Request changes** for each draft. Use the filter to find undecided items. Download the
+complete `decisions.json` before reloading the page. Use the downloaded file's actual path.
+
+```sh
+clarissimi render-review --review .clarissimi/candidate-review.json --interactive --out review.html
+clarissimi review-drafts --review .clarissimi/candidate-review.json --approve --decisions decisions.json
+```
+
+The CLI imports approved entries together. Deferred and revision-requested drafts stay in the
+inbox. Keep the decisions file for follow-up. Generate a fresh review for the remaining drafts
+after editing or importing a selection. Omitting `--decisions` approves the whole review.
+
 The HTML shows the saved snapshot with the proposed wording alongside the evidence and hashes.
 Page loading requires no server or internet connection. Clicking an evidence link opens the
 source separately. Save the page and manifest among your local review files. Approval still checks
@@ -366,7 +379,7 @@ are read separately. If the result is unstable, rerun after the write completes.
 - `clarissimi recognize (--fixture <path> | --github-fixture <path>) --mode dry-run [--config <path>]`
 - `clarissimi recognize-candidates (--pr <url> | --repo <owner/name> --prs <numbers>) [--select <token> ...]`
 - `clarissimi stage-draft --draft <path>`
-- `clarissimi render-review --review <path> --out <path.html>`
+- `clarissimi render-review --review <path> --out <path.html> [--interactive]`
 - `clarissimi approve-draft --draft <path>`
 - `clarissimi import-draft --draft <path>`
 - `clarissimi rebuild`

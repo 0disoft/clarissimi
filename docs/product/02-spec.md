@@ -39,6 +39,9 @@ agent may draft directly or delegate the draft to another LLM, but public recogn
 assessment-only and must not preserve AI agent, provider, prompt, or model provenance.
 Clarissimi may stage unapproved agent-authored drafts in a repository-local draft inbox for
 maintainer review. Staged drafts are review candidates, not public recognition records.
+For a saved review, maintainers can select approval, deferral or a request for changes per
+draft in an optional offline page. Exported decisions are private. The CLI checks the reviewed
+content and imports only the explicitly approved subset when a decision file is supplied.
 For a merged PR, maintainers may select discovered reviewers and verified linked-issue authors by
 GitHub account ID and stage one evidence-backed draft per selected account. A local review page
 shows proposed public wording and supporting evidence from the saved review manifest before the

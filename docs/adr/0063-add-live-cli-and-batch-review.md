@@ -63,6 +63,16 @@ An HTML export lives outside the public recognition output pipeline.
 The CLI owns selection and file I/O. Core owns hashes and approval; renderers own sanitized
 records, uniqueness, and output content. Existing Action permission/SHA gates remain in place.
 
+## Optional draft decisions
+
+An interactive local review can export one decision per filename and reviewed SHA-256.
+The default page stays script-free. Interactive pages allow only a fixed, hash-pinned
+inline script for filtering and downloading a local JSON file. The browser never writes
+the inbox or ledger. Applying a decision file requires explicit CLI approval, a complete
+one-to-one match with the review and a fresh check of every draft. Only approved entries
+participate in the existing atomic import. Deferred and revision requests remain private
+in the decision file. An all-pending review performs no publication.
+
 ## Consequences
 
 N selected drafts need one review decision and one ledger/output rendering pass instead of N

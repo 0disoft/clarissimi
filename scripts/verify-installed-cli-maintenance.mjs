@@ -128,6 +128,39 @@ export async function verifyInstalledCliMaintenance({
     }
     await assert.rejects(access(ledgerPath), { code: "ENOENT" });
 
+    const interactivePath = join(cwd, "interactive.html");
+    await current("render-review", [
+      "--review",
+      approvalManifest,
+      "--out",
+      interactivePath,
+      "--interactive",
+    ]);
+    assert.match(await readFile(interactivePath, "utf8"), /Download decisions/);
+    const decisionsPath = join(cwd, "decisions.json");
+    await writeFile(
+      decisionsPath,
+      JSON.stringify({
+        schemaVersion: "clarissimi.review-decisions/v1",
+        entries: manifest.entries.map(({ filename, contentSha256 }, index) => ({
+          filename,
+          contentSha256,
+          decision: index === 0 ? "request_changes" : "defer",
+        })),
+      }),
+    );
+    const held = await current("review-drafts", [
+      "--review",
+      approvalManifest,
+      "--approve",
+      "--decisions",
+      decisionsPath,
+    ]);
+    assert.equal(held.imported, 0);
+    assert.deepEqual(held.changesRequested, [manifest.entries[0].filename]);
+    assert.deepEqual(held.deferred, [manifest.entries[1].filename]);
+    await assert.rejects(access(ledgerPath), { code: "ENOENT" });
+
     const approve = name === "baseline-approval" ? baseline : current;
     assert.equal(
       (

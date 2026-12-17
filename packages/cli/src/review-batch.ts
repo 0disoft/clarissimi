@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 
@@ -11,7 +12,11 @@ import {
   renderReviewPage,
   toDraftReviewRecord,
 } from "@clarissimi/renderers";
-import { validateContributionAssessment, type ContributionAssessment } from "@clarissimi/schemas";
+import {
+  parseReviewDecisions,
+  validateContributionAssessment,
+  type ContributionAssessment,
+} from "@clarissimi/schemas";
 
 import {
   CliUsageError,
@@ -70,6 +75,9 @@ export async function runReviewDrafts(args: ParsedArgs, io: CliIo): Promise<CliE
   const reviewPath = resolveFromCwd(io.cwd, reviewFlag);
   const approve = getBooleanFlag(args, "approve");
   const selection = getRepeatedStringFlag(args, "draft");
+  const decisionsFlag = getStringFlag(args, "decisions");
+  if (!approve && decisionsFlag !== undefined)
+    throw new CliUsageError("--decisions requires --approve.");
   if (approve && args.flags.has("drafts-dir"))
     throw new CliUsageError("Approval uses the inbox recorded in --review; omit --drafts-dir.");
   if (approve && selection.length > 0)
@@ -132,13 +140,18 @@ export async function runReviewDrafts(args: ParsedArgs, io: CliIo): Promise<CliE
       );
     } else {
       const manifest = parseManifest(await readBoundedJson(reviewPath, MAX_MANIFEST_BYTES));
-      const result = await approveReviewBatch(manifest, reviewPath, args, io);
+      const decisionsPath =
+        decisionsFlag === undefined ? undefined : resolveFromCwd(io.cwd, decisionsFlag);
+      const result = await approveReviewBatch(manifest, reviewPath, args, io, decisionsPath);
       writeOutput(io, args, {
         ok: true,
         command: "review-drafts",
         reviewPath,
         ...result,
-        message: "Reviewed batch approved and imported; derived outputs rebuilt once.",
+        message:
+          "deferred" in result
+            ? `Imported ${result.imported}. Deferred ${result.deferred.length}. Changes requested for ${result.changesRequested.length}.`
+            : "Reviewed batch approved and imported; derived outputs rebuilt once.",
       });
     }
     return CLI_EXIT_CODES.success;
@@ -180,7 +193,13 @@ export async function runRenderReview(args: ParsedArgs, io: CliIo): Promise<CliE
   try {
     const manifest = parseManifest(await readBoundedJson(reviewPath, MAX_MANIFEST_BYTES));
     for (const entry of manifest.entries) assertReviewedHash(entry.assessment, entry.contentSha256);
-    const html = renderReviewPage(basename(reviewPath), manifest.entries);
+    const html = renderReviewPage(
+      basename(reviewPath),
+      manifest.entries,
+      getBooleanFlag(args, "interactive")
+        ? (script) => createHash("sha256").update(script).digest("base64")
+        : undefined,
+    );
     await writeTextFileExclusive(htmlPath, html);
     writeOutput(io, args, {
       ok: true,
@@ -283,14 +302,28 @@ async function assertSelectedDraftFile(draftsDir: string, filename: string): Pro
   }
 }
 
+async function readDecisions(path: string, manifest: ReviewManifest) {
+  const decisions = parseReviewDecisions(await readBoundedJson(path, 256 * 1024), manifest.entries);
+  if (!decisions)
+    throw new CliUsageError(
+      "Supply exactly one approve, defer or request_changes decision for each reviewed filename and SHA-256.",
+    );
+  return decisions;
+}
+
 async function approveReviewBatch(
   manifest: ReviewManifest,
   reviewPath: string,
   args: ParsedArgs,
   io: CliIo,
+  decisionsPath: string | undefined,
 ) {
   const configResult = await validateConfigFile(io.cwd, getStringFlag(args, "config"));
   const draftsDir = await canonicalFilePath(resolveFromCwd(io.cwd, manifest.draftsDir));
+  const decisions =
+    decisionsPath === undefined ? undefined : await readDecisions(decisionsPath, manifest);
+  const deferred: string[] = [];
+  const changesRequested: string[] = [];
   const requestedLedgerPath = resolveFromCwd(
     io.cwd,
     getStringFlag(args, "ledger") ?? CONTRIBUTIONS_JSONL_PATH,
@@ -306,6 +339,13 @@ async function approveReviewBatch(
       const current = await readInboxDraft(draftsDir, entry.filename);
       assertReviewedHash(current, entry.contentSha256);
       assertReviewedHash(entry.assessment, entry.contentSha256);
+      const decision = decisions === undefined ? "approve" : decisions.get(entry.filename);
+      if (decision !== "approve") {
+        if (decision === "defer") deferred.push(entry.filename);
+        else if (decision === "request_changes") changesRequested.push(entry.filename);
+        else throw new CliUsageError("Missing decision for a reviewed draft.");
+        continue;
+      }
       approved.push({
         path: join(draftsDir, entry.filename),
         assessment: {
@@ -315,8 +355,18 @@ async function approveReviewBatch(
         },
       });
     }
+    const ledger = await readLedger({ allowMissing: true });
+    if (approved.length === 0)
+      return {
+        imported: 0,
+        records: ledger.records.length,
+        ledgerPath,
+        outputDirectory: outDir,
+        deferred,
+        changesRequested,
+      };
     const { outputs, recordCount } = planRecognitionOutputs(
-      await readLedger({ allowMissing: true }),
+      ledger,
       approved.map((entry) => entry.assessment),
       {
         summary: resolveMarkdownSummary(args, configResult.config),
@@ -333,8 +383,10 @@ async function approveReviewBatch(
     for (const output of files.keys()) {
       if (await pathsReferToSameFile(reviewPath, output))
         throw new CliUsageError("An output overlaps the review manifest.");
-      for (const entry of approved) {
-        if (await pathsReferToSameFile(entry.path, output))
+      if (decisionsPath !== undefined && (await pathsReferToSameFile(decisionsPath, output)))
+        throw new CliUsageError("An output overlaps the decisions file.");
+      for (const entry of manifest.entries) {
+        if (await pathsReferToSameFile(join(draftsDir, entry.filename), output))
           throw new CliUsageError("An output overlaps a reviewed draft.");
       }
     }
@@ -352,13 +404,23 @@ async function approveReviewBatch(
           "Draft changed during batch planning; regenerate the review manifest.",
         );
     }
+    if (decisionsPath !== undefined) {
+      const latest = await readDecisions(decisionsPath, manifest);
+      if (
+        manifest.entries.some(({ filename }) => latest.get(filename) !== decisions?.get(filename))
+      )
+        throw new CliUsageError(
+          "Decisions changed during batch planning. Review the decisions again.",
+        );
+    }
     await writeTextFilesAtomically(entries, ledgerPath);
-    return {
+    const result = {
       imported: approved.length,
       records: recordCount,
       ledgerPath,
       outputDirectory: outDir,
     };
+    return decisions === undefined ? result : { ...result, deferred, changesRequested };
   });
 }
 

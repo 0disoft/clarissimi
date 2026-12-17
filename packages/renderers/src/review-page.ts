@@ -1,6 +1,12 @@
 import type { ClaimEvidenceField, EvidenceRef } from "@clarissimi/schemas";
 
 import { escapeHtml } from "./html.js";
+import {
+  renderDecisionScript,
+  DECISION_STYLES,
+  renderDecisionBar,
+  renderDecisionControls,
+} from "./review-controls.js";
 import { normalizeSafeHttpsUrl } from "./safe-url.js";
 import { RendererValidationError, type DraftReviewRecord } from "./types.js";
 
@@ -13,27 +19,31 @@ interface ReviewPageEntry {
 export function renderReviewPage(
   manifestName: string,
   entries: readonly ReviewPageEntry[],
+  scriptDigest?: (script: string) => string,
 ): string {
+  const interactive = scriptDigest !== undefined;
+  const script = interactive ? renderDecisionScript() : "";
+  const scriptPolicy = scriptDigest ? `; script-src 'sha256-${scriptDigest(script)}'` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'${escapeHtml(scriptPolicy)}">
   <meta name="referrer" content="no-referrer">
   <title>Draft review · Clarissimi</title>
-  <style>${PAGE_STYLES}</style>
+  <style>${PAGE_STYLES}${interactive ? DECISION_STYLES : ""}</style>
 </head>
 <body>
   <header>
     <h1>Draft review</h1>
     <p class="meta">${entries.length} ${entries.length === 1 ? "draft" : "drafts"} · <code>${escapeHtml(manifestName)}</code></p>
-    <p>Check the proposed wording and evidence before approving the JSON manifest with the CLI. If a draft changes, create a fresh manifest and review page. For live collection limits, consult the original command output.</p>
+    <p>${interactive ? "Choose a decision for every draft, then download decisions.json. Apply it with the CLI using --review, --approve and --decisions. Reloading clears unsaved choices." : "Check the proposed wording and evidence before approving the JSON manifest with the CLI. If a draft changes, create a fresh manifest and review page. For live collection limits, consult the original command output."}</p>
   </header>
-  ${entries.length > 1 ? renderNavigation(entries) : ""}
+  ${interactive ? renderDecisionBar() : entries.length > 1 ? renderNavigation(entries) : ""}
   <main aria-label="Drafts">
-${entries.map(renderEntry).join("\n")}
-  </main>
+${entries.map((entry, index) => renderEntry(entry, index, interactive)).join("\n")}
+  </main>${interactive ? `<script>${script}</script>` : ""}
 </body>
 </html>
 `;
@@ -47,7 +57,7 @@ function renderNavigation(entries: readonly ReviewPageEntry[]): string {
   return `<nav aria-label="Review contents"><ul>${items.join("")}</ul></nav>`;
 }
 
-function renderEntry(entry: ReviewPageEntry, index: number): string {
+function renderEntry(entry: ReviewPageEntry, index: number, interactive: boolean): string {
   const { assessment } = entry;
   const draftId = `draft-${index + 1}`;
   const evidenceId = (refIndex: number) => `${draftId}-evidence-${refIndex + 1}`;
@@ -87,7 +97,7 @@ function renderEntry(entry: ReviewPageEntry, index: number): string {
             .map((ref, refIndex) => `<li id="${evidenceId(refIndex)}">${renderReference(ref)}</li>`)
             .join("")}</ol>
         </section>
-      </div>
+      </div>${interactive ? renderDecisionControls(draftId, entry.filename, entry.contentSha256) : ""}
       <footer><code>${escapeHtml(entry.filename)}</code> <span>SHA-256 <code>${escapeHtml(entry.contentSha256)}</code></span></footer>
     </article>`;
 }

@@ -47,6 +47,11 @@ failure contract above; it never wraps a successful completion script in JSON.
 
 `clarissimi render-page --json` reports `ledgerPath`, `outputDirectory`, `pagePath`, and the single
 `index.html` file name. It does not include the generated HTML in command output.
+`review-drafts --approve --decisions <file> --json` adds `deferred` and `changesRequested`
+filename arrays to the approval receipt. `imported` counts only approved entries. An all-pending
+selection returns 0 with `imported: 0`. Invalid decision sets, including missing or mismatched
+hashes, exit 1. A changed draft fails the existing review hash check with exit 6.
+
 `clarissimi render-review --json` reports `reviewPath`, `htmlPath`, and the number of `drafts`
 represented in the saved review snapshot. Candidate staging with `recognize --candidate --json`
 returns `repository`, `pullRequestNumber`, `collectionCoverage`, `stagedDraftPaths`,

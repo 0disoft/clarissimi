@@ -85,6 +85,9 @@ This repository type owns workspace boundaries, package ownership, dependency po
 ## Distribution Table
 
 ADR 0063 extends CLI orchestration to selected live PR collection and hash-bound batch review.
+Schemas owns the review decision vocabulary and matching by filename and content digest.
+Renderers own the optional interactive review page. The CLI validates current drafts and
+applies decisions in the existing batch transaction.
 ADR 0064 adds opt-in GitHub reviewer/reporter candidate discovery and CLI presentation; it does
 not change public assessment schemas, ledger ownership, or approval policy.
 The GitHub package owns bounded collection coverage and optional partial-file transport; the CLI

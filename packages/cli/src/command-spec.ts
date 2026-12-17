@@ -203,7 +203,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     name: "review-drafts",
     description: "Review a hash-bound batch, then explicitly approve and import it together.",
     usage:
-      "clarissimi review-drafts --review <path> [[--drafts-dir <path>] [--draft <filename> ...] | --approve [--ledger <path>] [--out-dir <path>]] [--config <path>] [--json]",
+      "clarissimi review-drafts --review <path> [[--drafts-dir <path>] [--draft <filename> ...] | --approve [--decisions <path>] [--ledger <path>] [--out-dir <path>]] [--config <path>] [--json]",
     flags: [
       {
         name: "review",
@@ -223,6 +223,11 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
       },
       { name: "approve", description: "Approve the reviewed hashes and import this batch." },
       {
+        name: "decisions",
+        description: "Apply a complete set of per-draft decisions with --approve.",
+        valueLabel: "path",
+      },
+      {
         name: "out-dir",
         description: "Select derived output directory for approval.",
         valueLabel: "path",
@@ -238,10 +243,11 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
   {
     name: "render-review",
     description: "Render a saved draft review manifest as a local HTML page.",
-    usage: "clarissimi render-review --review <path> --out <path.html> [--json]",
+    usage: "clarissimi render-review --review <path> --out <path.html> [--interactive] [--json]",
     flags: [
       { name: "review", description: "Read a saved review manifest.", valueLabel: "path" },
       { name: "out", description: "Create a new local HTML file.", valueLabel: "path.html" },
+      { name: "interactive", description: "Enable local filtering and decision file export." },
       JSON_FLAG,
       HELP_FLAG,
     ],

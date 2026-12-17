@@ -1,5 +1,23 @@
 # Validation
 
+## 2026-12-18 v1.23.0 individual review decisions
+
+A 20-draft review imported 16 approvals in manifest order, preserved three deferred drafts
+and one revision request byte for byte, and passed rebuild checks. Invalid, duplicate, stale
+and incomplete decisions were rejected. An all-pending selection produced no ledger or public
+output. Injected ledger replacement failure restored drafts and outputs for partial and full
+approval. The Windows review and completion rerun passed all 41 tests.
+
+In Ego Lite, the offline page disabled download until all three fixture drafts had decisions.
+Filtering to one deferred draft still exported all three decisions. CLI import recorded only
+the approved account. The final interactive HTML matched the browser-tested bytes and the
+default static page matched the installed 1.20.0 CLI on the same input.
+
+Windows check passed 1,224 tests with four POSIX cases skipped. Ubuntu WSL check passed
+1,225 tests with one skip for missing pwsh. Installed CLI verification passed on both systems.
+Lint, format, docs, smoke, migration, Action bundle freshness and WSL release readiness passed.
+Hosted workflows, live GitHub and provider calls, macOS and publication were outside this run.
+
 ## 2026-12-18 v1.22.0 managed planning and offline release status
 
 A 27-PR fixture stopped on PR 27. Resume reused the first batch and the saved lookup for

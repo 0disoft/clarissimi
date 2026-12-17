@@ -3460,7 +3460,7 @@ function truncateLine(value, maxLength) {
   if (maxLength <= 3) {
     return value.slice(0, maxLength);
   }
-  return `${value.slice(0, maxLength - 3)}...`;
+  return `${value.slice(0, maxLength - 3).replace(/[\uD800-\uDBFF]$/u, "")}...`;
 }
 
 // packages/action/dist/github-client.js

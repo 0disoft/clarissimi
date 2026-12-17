@@ -56,6 +56,17 @@ const branch = {
     "Delete branch clarissimi/recognition/merged_pull_request-42 before merge to discard this proposal.",
 };
 
+test("proposal body truncates base branches only between Unicode characters", () => {
+  const emoji = "\u{1F600}";
+  for (const length of [175, 176]) {
+    const prefix = "a".repeat(length);
+    const baseBranch = prefix + emoji + "xxxxx";
+    const body = buildProposalPullRequestBody({ manifest, branch: { ...branch, baseBranch } });
+    const expected = prefix + (length === 175 ? emoji : "") + "...";
+    assert.ok(body.split("\n").includes("- Base branch: " + expected));
+  }
+});
+
 const draftManifest = {
   ...manifest,
   mode: "stage-draft",

@@ -326,5 +326,5 @@ function truncateLine(value: string, maxLength: number): string {
     return value.slice(0, maxLength);
   }
 
-  return `${value.slice(0, maxLength - 3)}...`;
+  return `${value.slice(0, maxLength - 3).replace(/[\uD800-\uDBFF]$/u, "")}...`;
 }

@@ -98,6 +98,13 @@ reports and pinned baselines. The CLI adds confirmed tag scopes, resumable candi
 offline report policies, verified handoffs, and repeatable release draft composition.
 The exact-source publication gates and npm maintainer approval continue to apply.
 
+## Compatible 1.27.0 Candidate
+
+On 2026-12-18, Action `v1.27.0` and standalone CLI `clarissimi@1.27.0` are selected for the
+v1.21 through v1.27 changes. These include resumable batch planning, selective draft approvals,
+recognition gap reports, and local release draft composition. The exact-source publication gates
+and npm maintainer approval continue to apply.
+
 ## Consequences
 
 Action consumers gain a stable major contract, and CLI consumers gain an explicit `1.x` compatibility

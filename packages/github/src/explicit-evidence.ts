@@ -33,6 +33,15 @@ export async function verifyExplicitEvidence(
   ref: EvidenceRef,
   fetchImpl: typeof fetch = fetch,
 ) {
+  return (await collectExplicitEvidence(source, accountId, ref, fetchImpl))?.contributor;
+}
+
+export async function collectExplicitEvidence(
+  source: RecognitionSource,
+  accountId: string,
+  ref: EvidenceRef,
+  fetchImpl: typeof fetch = fetch,
+) {
   const { repository, pullRequestNumber } = source;
   const client = createGitHubApiClient({ fetch: fetchImpl });
   const target = await client.getPullRequest({ repository, pullRequestNumber });
@@ -69,5 +78,5 @@ export async function verifyExplicitEvidence(
     }).redactionReport.changed
   )
     return undefined;
-  return contributor;
+  return { contributor, mergedAt: target.mergedAt };
 }

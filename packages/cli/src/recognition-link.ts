@@ -2,7 +2,8 @@ import { join } from "node:path";
 import {
   GitHubApiClientError,
   parseExplicitEvidence,
-  verifyExplicitEvidence,
+  collectExplicitEvidence,
+  mergedPullRequestSource,
 } from "@clarissimi/github";
 import { isPullRequestNumber } from "@clarissimi/schemas";
 import { CliUsageError, getStringFlag, type ParsedArgs } from "./args.js";
@@ -55,19 +56,21 @@ export async function runRecognitionLink(args: ParsedArgs, io: CliIo) {
     });
     if (current.status !== "unrecorded")
       throw new ReleaseSelectionChangedError(`Cannot link this contribution: ${current.status}.`);
-    const contributor = await verifyExplicitEvidence(source, accountId, ref, io.fetch);
-    if (!contributor)
+    const verified = await collectExplicitEvidence(source, accountId, ref, io.fetch);
+    if (!verified)
       throw new ReleaseSelectionChangedError(
         "Check the merged target PR, public evidence URL and evidence author account ID.",
       );
-    const { filename, content } = prepareLinkedDraft(contributor, source, ref);
+    const { contributor, mergedAt } = verified;
+    const verifiedSource = mergedPullRequestSource(repository, pullRequestNumber, mergedAt);
+    const { filename, content } = prepareLinkedDraft(contributor, verifiedSource, ref);
     const path = join(inbox, filename);
     const stagedDraftPaths: string[] = [];
     writing = true;
     await stageUnrecordedDrafts(
       repo,
       inbox,
-      [{ source, contributor }],
+      [{ source: verifiedSource, contributor }],
       [{ path, content }],
       stagedDraftPaths,
     );

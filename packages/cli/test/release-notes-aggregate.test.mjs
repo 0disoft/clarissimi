@@ -983,3 +983,51 @@ test("incomplete PR coverage stays separate from unknown local status and blocks
     "contributions.jsonl.lock",
   ]);
 });
+
+test("linked contributions retain the target PR merge time in date-based release notes", async (t) => {
+  const { cwd, ledger } = await gapWork(t);
+  for (const args of [
+    linkArgs("55", "https://github.com/sample/core/issues/7"),
+    linkArgs("66", "https://github.com/sample/core/pull/8"),
+  ]) {
+    const result = await run(cwd, args, publicEvidence);
+    assert.equal(result.code, 0, JSON.stringify(result.value));
+  }
+  const review = ["review-drafts", "--review", "review.json"];
+  assert.equal(
+    (await run(cwd, [...review, "--drafts-dir", "checkouts/core/.clarissimi/drafts"])).code,
+    0,
+  );
+  const approved = await run(cwd, [
+    ...review,
+    "--approve",
+    "--ledger",
+    ledger,
+    "--out-dir",
+    "checkouts/core",
+  ]);
+  assert.equal(approved.code, 0, JSON.stringify(approved.value));
+  const result = await run(cwd, [
+    "release-notes",
+    "--scope",
+    "scope/scope-001.json",
+    "--from",
+    "2026-07-08",
+    "--until",
+    "2026-07-09",
+    "--out",
+    "daily.json",
+  ]);
+  assert.equal(result.code, 0, JSON.stringify(result.value));
+  const notes = JSON.parse(await readFile(join(cwd, "daily.json"), "utf8"));
+  assert.equal(result.value.included, 2);
+  assert.deepEqual(
+    notes.groups
+      .flatMap((group) => group.entries.map((entry) => [entry.login, entry.mergedAt]))
+      .sort(),
+    [
+      ["helper", "2026-07-08T00:00:00.000Z"],
+      ["tester", "2026-07-08T00:00:00.000Z"],
+    ],
+  );
+});

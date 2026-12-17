@@ -128,6 +128,26 @@ can still produce draft scopes from the observed commits. If there are no sugges
 review report is created. A GitHub read failure stops the command before creating the directory.
 Relative paths resolve from the scope file's directory.
 
+For longer releases use `--all-pages --work-dir <new-directory>` in place of `--out-dir`
+and `--progress`. This mode automatically checkpoints to `progress.json` and creates
+`review/review.json` and ordinary v1 scope parts after collection. The optional
+`--request-budget <1-1050>` counts tag, comparison and association GETs per run
+(default 1,050). Resume an interrupted run with `--resume` and enough budget for tag
+checks and remaining reads. Only add `--use-pinned-tags` to accept the saved endpoints.
+Resume skips recorded pages and completed association reads. Use a fresh work directory
+for a completed run. After forced termination check for an active writer before removing
+any leftover `progress.json.lock`.
+
+The same base and head apply to all 40 possible pages. Ordered segments contain up to
+100 commits each, with zero-based offsets. A single review covers at most 1,000 commits.
+Commit associations can reference merge commits in another segment. Duplicate SHAs,
+inconsistent totals and missing page entries stop collection. A missing head or a range
+over the limit cannot yield complete confirmation. Use the same `release-scope-confirm`
+commands on this review. One decision applies to one observed SHA. The union of PRs is
+sorted and split into 25-PR scopes. Planning and aggregation accept the resulting
+`confirmed.json` alongside conventional confirmations. Existing repository, PR and
+account identity rules apply across parts.
+
 Add `--progress <path>` to create a local `clarissimi.release-scope-progress/v1` journal of
 at most 256 KiB. Use a separate path outside the output directory and managed repository
 paths. A journal saves resolved tag SHAs, each validated comparison page and each completed

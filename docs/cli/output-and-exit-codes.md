@@ -78,6 +78,14 @@ Opt-in tag collection progress leaves the report and result JSON unchanged. Its 
 records the failed tag, comparison page, or association with a classified error. Invalid or
 mismatched progress exits `1`. A moved tag exits `6` unless pinned resume was requested.
 
+With `--all-pages`, the progress, review, decision and confirmation formats are
+`clarissimi.release-range-progress/v1`, `clarissimi.release-range-review/v1`,
+`clarissimi.release-range-decisions/v1` and `clarissimi.release-range-confirmation/v1`
+(up to 4 MiB each). The review groups commits under `segments`. The journal, review
+and confirmation carry a canonical `rangeSha256` covering the other fields. Decisions
+retain the exact review file digest. An exhausted request budget exits `4` with the
+journal available for resume. Unresolved or uninspected commits keep coverage partial.
+
 `release-scope-confirm --template` prints the decisions JSON. Confirmation `--json` reports
 `confirmationPath`, `scopePaths`, `status`, and counts for confirmed PRs, unresolved commits,
 and uninspected commits. A saved `partial` result is successful and retains coverage findings in

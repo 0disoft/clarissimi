@@ -1,5 +1,6 @@
 import {
   MAX_RELEASE_REVIEW_COMMITS,
+  MAX_RELEASE_RANGE_COMMITS,
   isCommitSha,
   parseReleaseReviewCommit,
   type ReleaseReviewCommit,
@@ -8,6 +9,8 @@ import {
 export const RELEASE_SCOPE_PROGRESS_SCHEMA = "clarissimi.release-scope-progress/v1";
 export const RELEASE_COMPARE_PAGE_SIZE = 25;
 export const MAX_RELEASE_COMPARE_PAGES = MAX_RELEASE_REVIEW_COMMITS / RELEASE_COMPARE_PAGE_SIZE;
+export const MAX_RELEASE_RANGE_PAGES = MAX_RELEASE_RANGE_COMMITS / RELEASE_COMPARE_PAGE_SIZE;
+export const RANGE_PROGRESS_SCHEMA = "clarissimi.release-range-progress/v1";
 export const RELEASE_ASSOCIATION_CONCURRENCY = 3;
 
 export interface ReleaseRangePage {
@@ -72,17 +75,19 @@ export function appendReleaseComparisonPage(
 export function parseReleaseScopeProgress(
   value: unknown,
   selection: ReleaseRangeSelection,
+  allPages = false,
 ): ReleaseScopeProgressState | undefined {
+  const maxPages = allPages ? MAX_RELEASE_RANGE_PAGES : MAX_RELEASE_COMPARE_PAGES;
   if (
     !isRecord(value) ||
-    value.schemaVersion !== RELEASE_SCOPE_PROGRESS_SCHEMA ||
+    value.schemaVersion !== (allPages ? RANGE_PROGRESS_SCHEMA : RELEASE_SCOPE_PROGRESS_SCHEMA) ||
     value.repository !== selection.repository ||
     value.fromTag !== selection.fromTag ||
     value.toTag !== selection.toTag ||
     !Array.isArray(value.pages) ||
-    value.pages.length > MAX_RELEASE_COMPARE_PAGES ||
+    value.pages.length > maxPages ||
     !Array.isArray(value.associations) ||
-    value.associations.length > MAX_RELEASE_REVIEW_COMMITS ||
+    value.associations.length > maxPages * RELEASE_COMPARE_PAGE_SIZE ||
     !Array.isArray(value.lastFailures) ||
     value.lastFailures.length > RELEASE_ASSOCIATION_CONCURRENCY
   )
@@ -121,11 +126,7 @@ export function parseReleaseScopeProgress(
       return undefined;
     pages.push(page);
   }
-  if (
-    value.associations.length > 0 &&
-    pages.length < MAX_RELEASE_COMPARE_PAGES &&
-    compared.size !== pages[0]?.total
-  )
+  if (value.associations.length > 0 && pages.length < maxPages && compared.size !== pages[0]?.total)
     return undefined;
   const associations: ReleaseReviewCommit[] = [];
   const seen = new Set<string>();
@@ -139,14 +140,14 @@ export function parseReleaseScopeProgress(
   for (const entry of value.lastFailures as unknown[]) {
     if (!isRecord(entry)) return undefined;
     const code = failureCodes.find((code) => code === entry.code);
-    const step = parseReadStep(entry.step);
+    const step = parseReadStep(entry.step, maxPages);
     if (code === undefined || step === undefined) return undefined;
     lastFailures.push({ code, step });
   }
   return { base, head, pages, associations, lastFailures };
 }
 
-function parseReadStep(value: unknown): ReleaseRangeReadStep | undefined {
+function parseReadStep(value: unknown, maxPages: number): ReleaseRangeReadStep | undefined {
   if (!isRecord(value)) return undefined;
   if (value.kind === "tag" && (value.endpoint === "base" || value.endpoint === "head"))
     return { kind: value.kind, endpoint: value.endpoint };
@@ -154,7 +155,7 @@ function parseReadStep(value: unknown): ReleaseRangeReadStep | undefined {
     value.kind === "comparison" &&
     isCount(value.page) &&
     value.page >= 1 &&
-    value.page <= MAX_RELEASE_COMPARE_PAGES
+    value.page <= maxPages
   )
     return { kind: value.kind, page: value.page };
   if (value.kind === "association" && isCommitSha(value.commit))

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { canonicalJsonSha256 } from "@clarissimi/core";
 import {
   MAX_RELEASE_REPORT_PRS,
+  RANGE_CONFIRMATION_SCHEMA,
   parseReleaseScope,
   parseReleaseScopeConfirmation,
 } from "@clarissimi/schemas";
@@ -11,6 +12,7 @@ import { CliUsageError } from "./args.js";
 import { canonicalFilePath, resolveFromCwd, type CliIo } from "./io.js";
 import { pathKey } from "./paths.js";
 import { contentSha256 } from "./progress-files.js";
+import { readRangeInput } from "./release-range-files.js";
 import { readBoundedReleaseJson, type ReleaseRepository } from "./release-scope.js";
 
 type RepositorySelection = { readonly root: string; readonly pullRequests: Set<number> };
@@ -29,14 +31,18 @@ export async function readConfirmedSelection(
   let total = 0;
   for (const input of inputs) {
     const requested = resolveFromCwd(io.cwd, input);
-    const { bytes, value } = await readBoundedReleaseJson(requested, "Confirmation");
+    const { bytes, value } = await readRangeInput(
+      requested,
+      "Confirmation",
+      RANGE_CONFIRMATION_SCHEMA,
+    );
     const path = await canonicalFilePath(requested);
     if (seenInputs.has(pathKey(path))) continue;
     seenInputs.add(pathKey(path));
     const confirmed = parseReleaseScopeConfirmation(value);
     if (confirmed === undefined)
       throw new CliUsageError(
-        "Use a consistent clarissimi.release-scope-confirmation/v1 manifest.",
+        "Use a consistent release scope or release range confirmation manifest.",
       );
     const { scopes, ...coverage } = confirmed;
     confirmations.push(coverage);

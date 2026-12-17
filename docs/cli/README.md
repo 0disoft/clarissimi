@@ -133,6 +133,17 @@ clarissimi release-scope --repo owner/core --from-tag v1.0.0 --to-tag v1.1.0 --o
 clarissimi release-scope --repo owner/core --from-tag v1.0.0 --to-tag v1.1.0 --out-dir release-review --progress tag-progress.json --resume
 ```
 
+For longer ranges, use a new work directory. This mode compares up to 1,000 commits.
+After a request failure or budget stop, repeat the first command with `--resume`.
+Review all segments together before editing the generated decisions.
+
+```sh
+clarissimi release-scope --repo owner/core --from-tag v1.0.0 --to-tag v1.1.0 --all-pages --work-dir range --request-budget 600
+clarissimi release-scope-confirm --review range/review/review.json --template > decisions.json
+clarissimi release-scope-confirm --review range/review/review.json --decisions decisions.json --out-dir confirmed
+clarissimi release-notes-aggregate --confirmed confirmed/confirmed.json --out-dir notes
+```
+
 Progress is optional. When a tag moves, resume with `--use-pinned-tags` to keep the saved SHAs,
 or use a fresh progress file to collect the new range. After a forced stop, check the owner in
 `tag-progress.json.lock` has exited before removing the leftover lock. Keep progress local.

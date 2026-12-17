@@ -4,6 +4,10 @@ import { canonicalJsonSha256 } from "@clarissimi/core";
 import { renderPrettyJson } from "@clarissimi/renderers";
 import {
   RELEASE_SCOPE_CONFIRMATION_SCHEMA,
+  RANGE_REVIEW_SCHEMA,
+  RANGE_CONFIRMATION_SCHEMA,
+  RANGE_DECISIONS_SCHEMA,
+  parseReleaseRangeReview,
   RELEASE_SCOPE_DECISIONS_SCHEMA,
   parseReleaseScopeDecisions,
   parseReleaseScopeReview,
@@ -14,6 +18,7 @@ import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import { resolveFromCwd, type CliIo } from "./io.js";
 import { writeFailure, writeOutput } from "./output.js";
 import { contentSha256 } from "./progress-files.js";
+import { RANGE_BYTES, readRangeInput, withRangeDigest } from "./release-range-files.js";
 import { readBoundedReleaseJson } from "./release-scope.js";
 import {
   createReleaseScopeParts,
@@ -41,17 +46,25 @@ export async function runReleaseScopeConfirm(args: ParsedArgs, io: CliIo): Promi
       "Use --review <review.json> with --template or with --decisions <decisions.json> and --out-dir <new-directory>.",
     );
 
-  const input = await readBoundedReleaseJson(resolveFromCwd(io.cwd, reviewPath), "Review");
-  const report = parseReleaseScopeReview(input.value);
+  const input = await readRangeInput(
+    resolveFromCwd(io.cwd, reviewPath),
+    "Review",
+    RANGE_REVIEW_SCHEMA,
+  );
+  const report = input.segmented
+    ? parseReleaseRangeReview(input.value)
+    : parseReleaseScopeReview(input.value);
   if (report === undefined)
     throw new CliUsageError(
-      "Review must be a consistent clarissimi.release-scope-review/v1 report.",
+      input.segmented
+        ? "Invalid segmented release range review."
+        : "Review must be a consistent clarissimi.release-scope-review/v1 report.",
     );
   const reviewSha256 = contentSha256(input.bytes);
   if (selection.mode === "template") {
     io.stdout(
       renderPrettyJson({
-        schemaVersion: RELEASE_SCOPE_DECISIONS_SCHEMA,
+        schemaVersion: input.segmented ? RANGE_DECISIONS_SCHEMA : RELEASE_SCOPE_DECISIONS_SCHEMA,
         reviewSha256,
         decisions: [],
       }),
@@ -62,11 +75,14 @@ export async function runReleaseScopeConfirm(args: ParsedArgs, io: CliIo): Promi
   const decisionsInput = await readBoundedReleaseJson(
     resolveFromCwd(io.cwd, selection.decisionsPath),
     "Decisions",
+    input.segmented ? RANGE_BYTES : undefined,
   );
-  const decisionFile = parseReleaseScopeDecisions(decisionsInput.value);
+  const decisionFile = parseReleaseScopeDecisions(decisionsInput.value, input.segmented);
   if (decisionFile === undefined)
     throw new CliUsageError(
-      "Use clarissimi.release-scope-decisions/v1 with unique commit decisions and a reason for each.",
+      input.segmented
+        ? "Use a release range decisions template with unique commits and reasons."
+        : "Use clarissimi.release-scope-decisions/v1 with unique commit decisions and a reason for each.",
     );
   if (decisionFile.reviewSha256 !== reviewSha256)
     throw new CliUsageError(
@@ -102,8 +118,10 @@ export async function runReleaseScopeConfirm(args: ParsedArgs, io: CliIo): Promi
     const uninspectedCommits = comparison.total - comparison.inspected;
     const status =
       comparison.coverage === "complete" && unresolvedCommits.length === 0 ? "complete" : "partial";
-    const confirmationPath = await writeReleaseScopeParts(directory, parts, "confirmed.json", {
-      schemaVersion: RELEASE_SCOPE_CONFIRMATION_SCHEMA,
+    const manifest = {
+      schemaVersion: input.segmented
+        ? RANGE_CONFIRMATION_SCHEMA
+        : RELEASE_SCOPE_CONFIRMATION_SCHEMA,
       repository,
       base,
       head,
@@ -118,7 +136,13 @@ export async function runReleaseScopeConfirm(args: ParsedArgs, io: CliIo): Promi
         pullRequests,
         scopeSha256: canonicalJsonSha256(scope),
       })),
-    });
+    };
+    const confirmationPath = await writeReleaseScopeParts(
+      directory,
+      parts,
+      "confirmed.json",
+      input.segmented ? withRangeDigest(manifest) : manifest,
+    );
     writeOutput(
       io,
       args,

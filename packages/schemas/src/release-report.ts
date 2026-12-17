@@ -1,5 +1,7 @@
 import {
   MAX_RELEASE_REVIEW_COMMITS,
+  MAX_RELEASE_RANGE_COMMITS,
+  RANGE_CONFIRMATION_SCHEMA,
   RELEASE_SCOPE_CONFIRMATION_SCHEMA,
   parseReleaseReviewCommit,
   parseReleaseReviewTag,
@@ -56,15 +58,17 @@ export interface ReleaseReportForComparison extends ReleaseReportSnapshot {
 }
 
 export function parseReleaseScopeConfirmation(value: unknown) {
+  const segmented = isRecord(value) && value.schemaVersion === RANGE_CONFIRMATION_SCHEMA;
+  const limit = segmented ? MAX_RELEASE_RANGE_COMMITS : MAX_RELEASE_REVIEW_COMMITS;
   if (
     !isRecord(value) ||
-    value.schemaVersion !== RELEASE_SCOPE_CONFIRMATION_SCHEMA ||
+    (!segmented && value.schemaVersion !== RELEASE_SCOPE_CONFIRMATION_SCHEMA) ||
     !isGitHubRepository(value.repository) ||
     !isReleaseSha256(value.reviewSha256) ||
     !isRecord(value.comparison) ||
     !Array.isArray(value.unresolvedCommits) ||
     !Array.isArray(value.scopes) ||
-    value.scopes.length > Math.ceil(MAX_RELEASE_REVIEW_COMMITS / MAX_RELEASE_SCOPE_PRS)
+    value.scopes.length > Math.ceil(limit / MAX_RELEASE_SCOPE_PRS)
   )
     return undefined;
   const base = parseReleaseReviewTag(value.base);
@@ -75,7 +79,8 @@ export function parseReleaseScopeConfirmation(value: unknown) {
     head === undefined ||
     !isCount(total) ||
     !isCount(inspected) ||
-    inspected > MAX_RELEASE_REVIEW_COMMITS ||
+    inspected > limit ||
+    (segmented && inspected !== Math.min(total, limit)) ||
     inspected > total ||
     value.uninspectedCommits !== total - inspected ||
     value.unresolvedCommits.length > inspected ||
@@ -209,7 +214,7 @@ export function parseReleaseReportForComparison(
       entry.repository !== entry.repository.toLowerCase() ||
       !isReleaseSha256(entry.reviewSha256) ||
       !isCount(entry.unresolvedCommits) ||
-      entry.unresolvedCommits > MAX_RELEASE_REVIEW_COMMITS ||
+      entry.unresolvedCommits > MAX_RELEASE_RANGE_COMMITS ||
       !isCount(entry.uninspectedCommits) ||
       (entry.status !== "complete" && entry.status !== "partial") ||
       (entry.status === "complete" && (entry.unresolvedCommits > 0 || entry.uninspectedCommits > 0))

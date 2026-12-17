@@ -1,7 +1,9 @@
+import { mkdir, lstat } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
   collectGitHubReleaseRange,
+  RANGE_REQUEST_LIMIT,
   createGitHubReleaseClient,
   GitHubApiClientError,
   GitHubReleaseRangeError,
@@ -11,7 +13,9 @@ import { RELEASE_SCOPE_REVIEW_SCHEMA, isGitHubRepository } from "@clarissimi/sch
 
 import { CliUsageError, getBooleanFlag, getStringFlag, type ParsedArgs } from "./args.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
-import type { CliIo } from "./io.js";
+import { releaseOutputPath } from "./release-scope.js";
+import { rangeReview } from "./release-range-files.js";
+import { resolveFromCwd, type CliIo } from "./io.js";
 import { writeFailure, writeOutput } from "./output.js";
 import {
   createReleaseScopeParts,
@@ -27,7 +31,22 @@ export async function runReleaseScopeDraft(args: ParsedArgs, io: CliIo): Promise
   const fromTag = getStringFlag(args, "from-tag");
   const toTag = getStringFlag(args, "to-tag");
   const outDir = getStringFlag(args, "out-dir");
-  const progress = getStringFlag(args, "progress");
+  const allPages = getBooleanFlag(args, "all-pages");
+  const work = getStringFlag(args, "work-dir");
+  const budget = getStringFlag(args, "request-budget");
+  const progressFile = getStringFlag(args, "progress");
+  if (
+    allPages !== (work !== undefined) ||
+    (allPages && (outDir !== undefined || progressFile !== undefined)) ||
+    (!allPages && budget !== undefined)
+  )
+    throw new CliUsageError(
+      "Use --all-pages with --work-dir instead of --out-dir or --progress. Only this mode accepts --request-budget.",
+    );
+  if (budget !== undefined && (!/^[1-9]\d*$/.test(budget) || Number(budget) > RANGE_REQUEST_LIMIT))
+    throw new CliUsageError(`Use --request-budget from 1 to ${RANGE_REQUEST_LIMIT}.`);
+  const output = work === undefined ? outDir : join(work, "review");
+  const progress = work === undefined ? progressFile : join(work, "progress.json");
   const resume = getBooleanFlag(args, "resume");
   const usePinnedTags = getBooleanFlag(args, "use-pinned-tags");
   if (
@@ -35,7 +54,7 @@ export async function runReleaseScopeDraft(args: ParsedArgs, io: CliIo): Promise
     !isGitHubRepository(repo) ||
     !isGitHubTagName(fromTag) ||
     !isGitHubTagName(toTag) ||
-    outDir === undefined
+    output === undefined
   )
     throw new CliUsageError(
       "Use --repo <owner/name>, --from-tag <tag>, --to-tag <tag>, and --out-dir <new-directory>.",
@@ -48,11 +67,24 @@ export async function runReleaseScopeDraft(args: ParsedArgs, io: CliIo): Promise
     const { root, directory } = await resolveReleaseScopeDirectory(
       io,
       getStringFlag(args, "checkout") ?? ".",
-      outDir,
+      output,
     );
+    if (work !== undefined) {
+      const path = await releaseOutputPath(work, io, { repositories: [{ root }] });
+      const requested = resolveFromCwd(io.cwd, work);
+      if (!resume)
+        await mkdir(path, { mode: 0o700 }).catch((error: unknown) => {
+          if (error instanceof Error && "code" in error && error.code === "EEXIST")
+            throw new CliUsageError("Use a new work directory or --resume.");
+          throw error;
+        });
+      else if (!(await lstat(requested).catch(() => undefined))?.isDirectory())
+        throw new CliUsageError("Resume from an existing work directory.");
+    }
     const env = io.env ?? process.env;
     const token = env.GITHUB_TOKEN ?? env.GH_TOKEN;
     const client = createGitHubReleaseClient({
+      ...(allPages ? { rangeBudget: Number(budget ?? RANGE_REQUEST_LIMIT) } : {}),
       ...(token === undefined ? {} : { token }),
       ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
     });
@@ -66,7 +98,7 @@ export async function runReleaseScopeDraft(args: ParsedArgs, io: CliIo): Promise
             io,
             { repository, fromTag, toTag },
             { root, directory },
-            { file: progress, resume, usePinnedTags },
+            { file: progress, resume, usePinnedTags, allPages },
           );
     const { pullRequests, ...comparison } = range;
     const scopes = createReleaseScopeParts(root, directory, repository, pullRequests);
@@ -75,7 +107,12 @@ export async function runReleaseScopeDraft(args: ParsedArgs, io: CliIo): Promise
       ...comparison,
       scopes: scopes.map(({ file, pullRequests }) => ({ file, pullRequests })),
     };
-    const reviewPath = await writeReleaseScopeParts(directory, scopes, "review.json", review);
+    const reviewPath = await writeReleaseScopeParts(
+      directory,
+      scopes,
+      "review.json",
+      allPages ? rangeReview(review) : review,
+    );
     const needsReview = range.commits.filter(({ status }) => status !== "matched").length;
     writeOutput(
       io,

@@ -3,6 +3,7 @@ export * from "./api-client.js";
 export * from "./merged-pr.js";
 export * from "./live.js";
 export {
+  RANGE_REQUEST_LIMIT,
   collectGitHubReleaseRange,
   GitHubReleaseRangeError,
   isGitHubTagName,

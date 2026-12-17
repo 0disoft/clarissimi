@@ -14,6 +14,7 @@ import {
   RELEASE_ASSOCIATION_LIMIT,
   RELEASE_COMPARE_PAGE_SIZE,
   RELEASE_REQUEST_LIMIT,
+  RANGE_REQUEST_LIMIT,
   isGitHubTagName,
   type GitHubReleaseClient,
 } from "./release-range.js";
@@ -159,10 +160,16 @@ export function createGitHubApiClient(options: GitHubApiClientOptions = {}): Liv
 }
 
 export function createGitHubReleaseClient(
-  options: GitHubApiClientOptions = {},
+  options: GitHubApiClientOptions & { readonly rangeBudget?: number } = {},
 ): GitHubReleaseClient {
   const fetchImpl = options.fetch ?? fetch;
-  let requestsRemaining = RELEASE_REQUEST_LIMIT;
+  let requestsRemaining = options.rangeBudget ?? RELEASE_REQUEST_LIMIT;
+  if (
+    !Number.isSafeInteger(requestsRemaining) ||
+    requestsRemaining < 1 ||
+    requestsRemaining > RANGE_REQUEST_LIMIT
+  )
+    throw new GitHubApiClientError("invalid_options", "Invalid release request budget.");
   const { apiUrl, request } = createReadTransport({
     ...options,
     async fetch(input, init) {

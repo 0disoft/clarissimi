@@ -10,6 +10,10 @@ export const RELEASE_SCOPE_REVIEW_SCHEMA = "clarissimi.release-scope-review/v1";
 export const RELEASE_SCOPE_DECISIONS_SCHEMA = "clarissimi.release-scope-decisions/v1";
 export const RELEASE_SCOPE_CONFIRMATION_SCHEMA = "clarissimi.release-scope-confirmation/v1";
 export const MAX_RELEASE_REVIEW_COMMITS = 100;
+export const MAX_RELEASE_RANGE_COMMITS = 1000;
+export const RANGE_REVIEW_SCHEMA = "clarissimi.release-range-review/v1";
+export const RANGE_DECISIONS_SCHEMA = "clarissimi.release-range-decisions/v1";
+export const RANGE_CONFIRMATION_SCHEMA = "clarissimi.release-range-confirmation/v1";
 export const MAX_RELEASE_REVIEW_ASSOCIATIONS = 20;
 
 const commitStatuses = [
@@ -42,12 +46,46 @@ export type ReleaseScopeDecision =
   | { readonly commit: string; readonly action: "exclude"; readonly reason: string };
 
 export function parseReleaseScopeReview(value: unknown) {
+  return parseReview(value, MAX_RELEASE_REVIEW_COMMITS);
+}
+
+export function parseReleaseRangeReview(value: unknown) {
+  if (
+    !isRecord(value) ||
+    value.schemaVersion !== RANGE_REVIEW_SCHEMA ||
+    !Array.isArray(value.segments) ||
+    value.segments.length > MAX_RELEASE_RANGE_COMMITS / MAX_RELEASE_REVIEW_COMMITS
+  )
+    return undefined;
+  const commits: unknown[] = [];
+  for (const segment of value.segments as unknown[]) {
+    if (
+      !isRecord(segment) ||
+      segment.offset !== commits.length ||
+      commits.length % MAX_RELEASE_REVIEW_COMMITS !== 0 ||
+      !Array.isArray(segment.commits) ||
+      segment.commits.length === 0 ||
+      segment.commits.length > MAX_RELEASE_REVIEW_COMMITS
+    )
+      return undefined;
+    commits.push(...segment.commits);
+  }
+  const report = parseReview(
+    { ...value, schemaVersion: RELEASE_SCOPE_REVIEW_SCHEMA, commits },
+    MAX_RELEASE_RANGE_COMMITS,
+  );
+  if (!report || commits.length !== Math.min(report.comparison.total, MAX_RELEASE_RANGE_COMMITS))
+    return undefined;
+  return report;
+}
+
+function parseReview(value: unknown, limit: number) {
   if (
     !isRecord(value) ||
     value.schemaVersion !== RELEASE_SCOPE_REVIEW_SCHEMA ||
     !isGitHubRepository(value.repository) ||
     !Array.isArray(value.commits) ||
-    value.commits.length > MAX_RELEASE_REVIEW_COMMITS ||
+    value.commits.length > limit ||
     !isRecord(value.comparison)
   )
     return undefined;
@@ -108,14 +146,14 @@ export function parseReleaseReviewCommit(value: unknown): ReleaseReviewCommit | 
   return { sha: value.sha, status: value.status, candidates: value.candidates };
 }
 
-export function parseReleaseScopeDecisions(value: unknown) {
+export function parseReleaseScopeDecisions(value: unknown, segmented = false) {
   if (
     !isRecord(value) ||
-    value.schemaVersion !== RELEASE_SCOPE_DECISIONS_SCHEMA ||
+    value.schemaVersion !== (segmented ? RANGE_DECISIONS_SCHEMA : RELEASE_SCOPE_DECISIONS_SCHEMA) ||
     typeof value.reviewSha256 !== "string" ||
     !SHA256.test(value.reviewSha256) ||
     !Array.isArray(value.decisions) ||
-    value.decisions.length > MAX_RELEASE_REVIEW_COMMITS
+    value.decisions.length > (segmented ? MAX_RELEASE_RANGE_COMMITS : MAX_RELEASE_REVIEW_COMMITS)
   )
     return undefined;
 

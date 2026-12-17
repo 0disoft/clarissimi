@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 
-import { GitHubApiClientError } from "@clarissimi/github";
+import { collectGitHubReleaseRange, GitHubApiClientError } from "@clarissimi/github";
 
 import { runCli } from "../dist/index.js";
 
@@ -459,3 +459,177 @@ async function command(cwd, args, fetch) {
   assert.equal(networkCalls, 0);
   return { code, result: JSON.parse(stdout) };
 }
+
+const largeArgs = ["release-scope", ...names, "--all-pages", "--work-dir", "range"];
+
+test("pinned range resumes 501 commits across segment boundaries and confirms one PR union", async (t) => {
+  const cwd = await checkout(t);
+  const commits = Array.from({ length: 501 }, (_, i) => sha(i + 1));
+  const lookup = (commit, index) => [pull((index % 103) + 1, index === 0 ? commits[400] : commit)];
+  const api = fixture(commits, lookup);
+  const interrupted = await command(cwd, [...largeArgs, "--request-budget", "130"], api.fetch);
+  assert.equal(interrupted.code, 4, JSON.stringify(interrupted.result));
+  assert.equal(api.requests.length, 130);
+  const progressPath = join(cwd, "range/progress.json");
+  const saved = JSON.parse(await readFile(progressPath, "utf8"));
+  assert.equal(saved.pages.length, 21);
+  assert.equal(saved.associations.length, 106);
+  assert.deepEqual(await readdir(join(cwd, "range")), ["progress.json"]);
+  const resume = [...largeArgs, "--resume"];
+  const moved = fixture(commits, lookup, { liveHead: sha(999) });
+  assert.equal((await command(cwd, resume, moved.fetch)).code, 6);
+  assert.equal(moved.requests.length, 3);
+  const current = fixture(commits, lookup);
+  const { code, result } = await command(cwd, [...resume, "--use-pinned-tags"], current.fetch);
+  assert.equal(code, 0, JSON.stringify(result));
+  assert.equal(current.requests.length, 395);
+  assert.equal(new Set([...api.requests, ...current.requests]).size, 525);
+  assert.equal(result.commitsNeedingReview, 0);
+  assert.equal(result.suggestedPullRequests, 103);
+  assert.deepEqual(result.comparison, { total: 501, inspected: 501, coverage: "complete" });
+  const doc = JSON.parse(await readFile(result.reviewPath, "utf8"));
+  assert.deepEqual(
+    doc.segments.map((s) => s.offset),
+    [0, 100, 200, 300, 400, 500],
+  );
+  assert.deepEqual(
+    doc.segments.flatMap((s) => s.commits.map((c) => c.sha)),
+    commits,
+  );
+  const confirm = ["release-scope-confirm", "--review", result.reviewPath];
+  const template = await command(cwd, [...confirm, "--template"]);
+  assert.equal(template.code, 0, JSON.stringify(template.result));
+  template.result.decisions = commits
+    .slice(0, 101)
+    .map((commit) => ({ commit, action: "include", pullRequest: 1, reason: "Same PR" }));
+  await writeFile(join(cwd, "decisions.json"), JSON.stringify(template.result));
+  const confirmed = await command(cwd, [
+    ...confirm,
+    "--decisions",
+    "decisions.json",
+    "--out-dir",
+    "confirmed",
+  ]);
+  assert.equal(confirmed.code, 0, JSON.stringify(confirmed.result));
+  assert.equal(confirmed.result.status, "complete");
+  assert.equal(confirmed.result.scopePaths.length, 5);
+  const aggregate = [
+    "release-notes-aggregate",
+    "--confirmed",
+    confirmed.result.confirmationPath,
+    "--out-dir",
+    "notes",
+  ];
+  const notes = await command(cwd, aggregate);
+  assert.equal(notes.code, 0, JSON.stringify(notes.result));
+  const report = JSON.parse(await readFile(notes.result.reportPath, "utf8"));
+  assert.equal(report.repositories[0].pullRequests.length, 103);
+  assert.equal(report.confirmations.length, 1);
+  doc.segments.reverse();
+  await writeFile(result.reviewPath, JSON.stringify(doc));
+  assert.equal((await command(cwd, [...confirm, "--template"])).code, 1);
+});
+
+test("all pages refuses missing or repeated SHAs and modified saved order", async (t) => {
+  const cwd = await checkout(t);
+  const commits = Array.from({ length: 101 }, (_, i) => sha(i + 1));
+  for (const flags of [
+    ["--request-budget", "0"],
+    ["--request-budget", "1051"],
+    ["--out-dir", "other"],
+    ["--progress", "old"],
+  ])
+    assert.equal((await command(cwd, [...largeArgs, ...flags])).code, 1);
+  const api = fixture(commits, () => [], { incompletePage: 5 });
+  assert.notEqual((await command(cwd, largeArgs, api.fetch)).code, 0);
+
+  const resume = [...largeArgs, "--resume"];
+  const first = fixture(commits, () => []);
+  assert.equal(
+    (
+      await command(cwd, resume, async (input, init) => {
+        if (new URL(input).pathname.includes("/compare/"))
+          return Response.json({
+            status: "ahead",
+            merge_base_commit: { sha: base },
+            total_commits: 101,
+            commits: [{ sha: commits[0] }],
+          });
+        return first.fetch(input, init);
+      })
+    ).code,
+    6,
+  );
+  const path = join(cwd, "range/progress.json");
+  const doc = JSON.parse(await readFile(path, "utf8"));
+  doc.pages.reverse();
+  await writeFile(path, JSON.stringify(doc));
+  assert.equal((await command(cwd, resume)).code, 1);
+});
+
+test("range comparison never claims full coverage beyond its 1000 commit ceiling", async () => {
+  for (const count of [100, 500, 1000, 1001]) {
+    const commits = Array.from({ length: count }, (_, i) => sha(i + 3000));
+    const result = await collectGitHubReleaseRange(
+      {
+        async resolveTag(repo, tag) {
+          return tag === "start" ? base : commits.at(-1);
+        },
+        async compareCommits(repo, left, right, page) {
+          assert.equal(left, base);
+          assert.equal(right, commits.at(-1));
+          return {
+            status: "ahead",
+            mergeBase: base,
+            total: count,
+            commits: commits.slice((page - 1) * 25, page * 25),
+          };
+        },
+        async listAssociatedPullRequests() {
+          return { pulls: [], truncated: false };
+        },
+      },
+      "sample/core",
+      "start",
+      "end",
+      { allPages: true },
+    );
+    assert.deepEqual(result.comparison, {
+      total: count,
+      inspected: Math.min(count, 1000),
+      coverage: count > 1000 ? "commit_limit" : "complete",
+    });
+  }
+});
+
+test("unresolved range commits keep confirmation and aggregate coverage partial", async (t) => {
+  const cwd = await checkout(t);
+  const api = fixture(
+    Array.from({ length: 102 }, (_, i) => sha(i + 1)),
+    (commit, i) => (i === 0 ? [pull(1, commit)] : []),
+  );
+  const review = await command(cwd, largeArgs, api.fetch);
+  assert.equal(review.code, 0);
+  const confirm = ["release-scope-confirm", "--review", review.result.reviewPath];
+  const template = await command(cwd, [...confirm, "--template"]);
+  await writeFile(join(cwd, "decisions.json"), JSON.stringify(template.result));
+  const confirmed = await command(cwd, [
+    ...confirm,
+    "--decisions",
+    "decisions.json",
+    "--out-dir",
+    "partial",
+  ]);
+  assert.equal(confirmed.result.status, "partial");
+  assert.equal(confirmed.result.unresolvedCommits, 101);
+  const path = confirmed.result.confirmationPath;
+  const aggregate = ["release-notes-aggregate", "--confirmed", path, "--out-dir", "notes"];
+  const notes = await command(cwd, aggregate);
+  assert.equal(notes.result.status, "partial");
+  assert.equal(notes.result.partialConfirmations, 1);
+  const document = JSON.parse(await readFile(path, "utf8"));
+  document.unresolvedCommits = [];
+  document.status = "complete";
+  await writeFile(path, JSON.stringify(document));
+  assert.equal((await command(cwd, [...aggregate.slice(0, -1), "other"])).code, 1);
+});

@@ -236,3 +236,13 @@ checkpoint writes ordered. Without a flag retain serial PR collection and the ex
 linked issue fan-out. Share pending and successful public issue reads within the command,
 with bounded retention and no failure caching. Staging always rechecks live evidence.
 Optional statistics describe only the invocation and never enter saved v1 artifacts.
+
+## Compare large tag ranges in one pinned sequence
+
+Opt-in all-pages collection uses one base and head for up to 40 comparison pages of 25
+commits. Group the ordered result in an integrity-checked manifest of segments of up to
+100 commits. Never treat a segment boundary as a new Git ancestor. Resolve associations
+against the whole observed set. Persist progress independently of the final directory.
+Only exact, complete comparisons with no outstanding decisions can confirm complete
+coverage. Limit each invocation to at most 1,050 requests. Reuse v1 scope parts of up to
+25 PRs and the existing aggregate identity and coverage policies.

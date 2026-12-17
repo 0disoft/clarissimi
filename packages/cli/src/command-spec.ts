@@ -403,12 +403,23 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     name: "release-scope",
     description: "Draft release PR scopes by comparing two GitHub tags.",
     usage:
-      "clarissimi release-scope --repo <owner/name> --from-tag <tag> --to-tag <tag> --out-dir <new-directory> [--checkout <path>] [--progress <path> [--resume [--use-pinned-tags]]] [--json]",
+      "clarissimi release-scope --repo <owner/name> --from-tag <tag> --to-tag <tag> (--out-dir <new-directory> | --all-pages --work-dir <directory> [--request-budget <number>] [--resume [--use-pinned-tags]]) [--checkout <path>] [--progress <path> [--resume [--use-pinned-tags]]] [--json]",
     flags: [
       {
         name: "repo",
         description: "GitHub repository containing both tags.",
         valueLabel: "owner/name",
+      },
+      { name: "all-pages", description: "Compare up to 1,000 commits in a pinned range." },
+      {
+        name: "work-dir",
+        valueLabel: "directory",
+        description: "Keep all-pages progress and review outputs.",
+      },
+      {
+        name: "request-budget",
+        valueLabel: "number",
+        description: "Limit all-pages requests per invocation (1–1,050).",
       },
       { name: "from-tag", description: "The older release tag, excluded.", valueLabel: "tag" },
       { name: "to-tag", description: "The newer release tag, included.", valueLabel: "tag" },

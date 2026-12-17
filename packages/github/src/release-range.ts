@@ -2,6 +2,8 @@ import {
   MAX_RELEASE_REVIEW_ASSOCIATIONS,
   MAX_RELEASE_REVIEW_COMMITS,
   MAX_RELEASE_COMPARE_PAGES,
+  MAX_RELEASE_RANGE_PAGES,
+  MAX_RELEASE_RANGE_COMMITS,
   RELEASE_ASSOCIATION_CONCURRENCY,
   RELEASE_COMPARE_PAGE_SIZE,
   appendReleaseComparisonPage,
@@ -18,6 +20,8 @@ export const MAX_TAG_OBJECTS = 4;
 export const RELEASE_REQUEST_LIMIT =
   2 * (1 + MAX_TAG_OBJECTS) + MAX_RELEASE_COMPARE_PAGES + MAX_RELEASE_REVIEW_COMMITS;
 
+export const RANGE_REQUEST_LIMIT =
+  2 * (1 + MAX_TAG_OBJECTS) + MAX_RELEASE_RANGE_PAGES + MAX_RELEASE_RANGE_COMMITS;
 export interface GitHubReleaseClient {
   resolveTag(repository: string, tag: string): Promise<string>;
   compareCommits(
@@ -59,6 +63,7 @@ export type ReleaseRangeReadFailure = {
 };
 
 interface ReleaseRangeOptions {
+  readonly allPages?: boolean;
   readonly parallelAssociations?: boolean;
   readonly checkpoint?: {
     readonly state: ReleaseScopeProgressState;
@@ -97,6 +102,7 @@ export async function collectGitHubReleaseRange(
   options: ReleaseRangeOptions = {},
 ) {
   const { checkpoint } = options;
+  const maxPages = options.allPages ? MAX_RELEASE_RANGE_PAGES : MAX_RELEASE_COMPARE_PAGES;
   const failures: ReleaseRangeReadFailure[] = [];
   async function read<T>(step: ReleaseRangeReadStep, work: () => Promise<T>): Promise<T> {
     try {
@@ -129,7 +135,7 @@ export async function collectGitHubReleaseRange(
     let total = 0;
     let coverage: ReleaseComparisonStatus = "complete";
     if (base !== head) {
-      for (let page = 1; page <= MAX_RELEASE_COMPARE_PAGES; page += 1) {
+      for (let page = 1; page <= maxPages; page += 1) {
         const acceptPage = (result: ReleaseRangePage) => {
           if (page === 1) total = result.total;
           if (!appendReleaseComparisonPage(compared, base, page, total, result))
@@ -158,7 +164,7 @@ export async function collectGitHubReleaseRange(
           if (total === 0 || !compared.has(head)) coverage = "comparison_incomplete";
           break;
         }
-        if (page === MAX_RELEASE_COMPARE_PAGES) coverage = "commit_limit";
+        if (page === maxPages) coverage = "commit_limit";
       }
     }
 

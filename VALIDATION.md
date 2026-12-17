@@ -1,5 +1,22 @@
 # Validation
 
+## 2026-12-18 v1.25.0 segmented release ranges
+
+A 501-commit fixture exhausted 130 requests after 3 tag reads, 21 comparison pages
+and 106 associations. A moved tag blocked normal resume. Pinned resume fetched exactly
+395 remaining associations. Six ordered segments confirmed 103 distinct PRs in five
+v1 scopes. A separate process killed during page six resumed with 16 remaining pages
+and produced 501 PRs in 21 parts. An aggregate with 101 unresolved commits stayed partial.
+Tests rejected missing entries, repeated SHAs and edited journals, reviews and confirmations.
+Synthetic ranges covered 100, 500, 1,000 and 1,001 commits. The last retained commit_limit.
+A local Git graph with a branch and merge supplied 105 ordered SHAs to a mock comparison
+client. The collector preserved that order and resolved the observed merge.
+
+Windows check passed 1,230 tests with four POSIX skips. Installed CLI verification,
+lint, format, docs, smoke, migration and regenerated Action bundle checks passed.
+Ubuntu WSL was compacting and could not launch, so Linux checks and WSL release
+readiness were not run. No live GitHub, provider, hosted CI, macOS or publication checks.
+
 ## 2026-12-18 v1.24.0 bounded release planning
 
 Windows CLI fixture with 25 PRs sharing issue 7 and a 10 ms delay per fetch, three

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import {
   CONTRIBUTORS_JSON_PATH,
@@ -15,7 +16,7 @@ import {
   type RenderedRecognitionOutputs,
 } from "@clarissimi/renderers";
 import { readLedgerRecords } from "./ledger.js";
-import { fileExists, readTextFile } from "./io.js";
+import { fileExists } from "./io.js";
 import { assertLedgerIsSeparateFromOutputs, pathsReferToSameFile } from "./paths.js";
 
 export async function planRenderedOutputs(
@@ -89,8 +90,11 @@ export async function compareRecognitionOutputs(
   for (const entry of entries) {
     const name = relative(outDir, entry.path).replaceAll("\\", "/");
     checkedFiles.push(name);
-    const current = (await fileExists(entry.path)) ? await readTextFile(entry.path) : undefined;
-    if (current !== entry.value) staleFiles.push(name);
+    if (
+      !(await fileExists(entry.path)) ||
+      !(await readFile(entry.path)).equals(Buffer.from(entry.value, "utf8"))
+    )
+      staleFiles.push(name);
   }
   return { checkedFiles, staleFiles };
 }

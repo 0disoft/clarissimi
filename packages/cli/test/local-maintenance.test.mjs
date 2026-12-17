@@ -567,3 +567,32 @@ test("invalid UTF-8 inside a ledger string cannot pass validation or be exported
     assert.deepEqual(await readFile(path), bytes);
   });
 });
+
+test("byte comparisons distinguish literal replacement text from malformed output bytes", async () => {
+  await withTemp(async (cwd) => {
+    const item = record("alice", "1", 1);
+    item.publicRecognitionText = "Documented the replacement character \uFFFD.";
+    await putLedger(cwd, [item]);
+    const check = () => run(cwd, "rebuild", "--out-dir", ".", "--check");
+    assert.equal((await run(cwd, "rebuild", "--out-dir", ".")).code, 0);
+    assert.equal((await check()).code, 0);
+    const path = join(cwd, "CONTRIBUTORS.md");
+    const original = await readFile(path);
+    const pos = original.indexOf("\uFFFD");
+    assert.ok(pos >= 0);
+    const changed = Buffer.concat([
+      original.subarray(0, pos),
+      Buffer.from([0xff]),
+      original.subarray(pos + 3),
+    ]);
+    assert.equal(changed.toString("utf8"), original.toString("utf8"));
+    await writeFile(path, changed);
+    const result = await check();
+    assert.equal(result.code, 8);
+    assert.match(result.value.message, /CONTRIBUTORS\.md/);
+    const status = await run(cwd, "workspace-status", "--repo", ".");
+    assert.equal(status.code, 8);
+    assert.deepEqual(status.value.repositories[0].outputs.staleFiles, ["CONTRIBUTORS.md"]);
+    assert.deepEqual(await readFile(path), changed);
+  });
+});

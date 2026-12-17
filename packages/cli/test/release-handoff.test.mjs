@@ -418,3 +418,20 @@ test("draft sync verifies the target, previews by default and exports only chang
   await sync([], 6);
   assert.deepEqual(calls, []);
 });
+
+test("CR-only drafts replace existing markers once and preserve fenced examples", async (t) => {
+  const { cwd, read, aggregate, compose } = await workspace(t);
+  const { handoffPath } = await aggregate("release", ["--handoff"]);
+  const section = (await read("release/acknowledgments.md")).replaceAll("\n", "\r");
+  const prefix = ["Intro", "~~~md", start, "example", end, "~~~", ""].join("\r");
+  const suffix = "\rFooter";
+  await writeFile(join(cwd, "original.md"), prefix + start + "\rold\r" + end + suffix);
+  assert.equal((await compose(handoffPath, "original.md", "first.md")).operation, "replaced");
+  const expected = prefix + start + "\r" + section + end + suffix;
+  assert.equal(await read("first.md"), expected);
+  assert.equal((await compose(handoffPath, "first.md", "again.md")).operation, "unchanged");
+  assert.equal(await read("again.md"), expected);
+  await writeFile(join(cwd, "fenced.md"), prefix);
+  assert.equal((await compose(handoffPath, "fenced.md", "inserted.md")).operation, "inserted");
+  assert.equal(await read("inserted.md"), prefix + "\r" + start + "\r" + section + end + "\r");
+});

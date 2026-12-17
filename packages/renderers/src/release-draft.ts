@@ -55,11 +55,11 @@ export function composeReleaseDraft(draft: string, section: string): Composition
       ok: false,
       message: "Close the draft's open Markdown fence or comment before inserting acknowledgments.",
     };
-  const newline = /\r?\n/.exec(body)?.[0] ?? "\n";
+  const newline = /\r\n?|\n/.exec(body)?.[0] ?? "\n";
   const separator =
-    body.length === 0 || /\r?\n[ \t]*\r?\n$/.test(body)
+    body.length === 0 || /(?:\r\n|\r(?!\n)|\n)[ \t]*(?:\r\n?|\n)$/.test(body)
       ? ""
-      : body.endsWith("\n")
+      : /[\r\n]$/.test(body)
         ? newline
         : newline.repeat(2);
   return {
@@ -77,9 +77,9 @@ function inspectMarkdown(body: string) {
   let unmarkedHeading = false;
   let fence: string | undefined;
   let comment = false;
-  for (const item of body.matchAll(/[^\n]*\n|[^\n]+$/g)) {
+  for (const item of body.matchAll(/[^\r\n]*(\r\n?|\n)|[^\r\n]+$/g)) {
     const raw = item[0];
-    const newline = raw.endsWith("\r\n") ? "\r\n" : raw.endsWith("\n") ? "\n" : "";
+    const newline = item[1] ?? "";
     const line = raw.slice(0, raw.length - newline.length);
     const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
     if (fence !== undefined) {
@@ -122,6 +122,6 @@ function inspectMarkdown(body: string) {
 
 function sectionWithNewlines(section: string, newline: string): string {
   if (section.length === 0) return "";
-  const normalized = section.replace(/\r?\n/g, newline);
-  return normalized.endsWith("\n") ? normalized : normalized + newline;
+  const normalized = section.replace(/\r\n?|\n/g, newline);
+  return normalized.endsWith(newline) ? normalized : normalized + newline;
 }

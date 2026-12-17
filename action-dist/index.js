@@ -2480,6 +2480,15 @@ function findDirectSensitiveText(value, scanEmbeddedUrls = true) {
   return void 0;
 }
 
+// packages/core/dist/release-policy.js
+function evaluateReleaseReportPolicy(currentLedger, comparisonStatus, requireComparable) {
+  if (currentLedger !== null && currentLedger !== "valid")
+    return "ledger_unavailable";
+  if (requireComparable && comparisonStatus !== "changed" && comparisonStatus !== "unchanged")
+    return "not_comparable";
+  return "pass";
+}
+
 // packages/github/dist/merged-pr.js
 var REPOSITORY_NAME_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 var TEST_PATH_PATTERN = /(^|\/)(__tests__|tests?|specs?)(\/|$)|[./_-](test|spec)\.[cm]?[jt]sx?$|(?:^|\/)[^/]+_test\.go$|(?:^|\/)(?:test_[^/]+|[^/]+_test)\.py$/i;
@@ -5101,13 +5110,6 @@ function buildReleaseReportRepository(repository, pullRequests, ledgerStatus, se
 }
 function hasValidReleaseReportScope(report) {
   return report.scopeSha256 === scopeDigest(report.repository, report.pullRequests);
-}
-function evaluateReleaseReportPolicy(currentLedger, comparisonStatus, requireComparable) {
-  if (currentLedger !== null && currentLedger !== "valid")
-    return "ledger_unavailable";
-  if (requireComparable && comparisonStatus !== "changed" && comparisonStatus !== "unchanged")
-    return "not_comparable";
-  return "pass";
 }
 function compareReleaseReport(current, baseline) {
   if ("issue" in baseline)

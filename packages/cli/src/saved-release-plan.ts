@@ -14,6 +14,32 @@ export interface ReleaseSelection {
   readonly accountId?: string;
 }
 
+export function selectedPullRequests(
+  repositories: readonly ReleaseRepository[],
+  selections: readonly ReleaseSelection[],
+) {
+  if (
+    selections.length === 0 ||
+    selections.length > MAX_LIVE_PULL_REQUESTS ||
+    new Set(selections.map(({ token }) => token)).size !== selections.length
+  )
+    throw new CliUsageError("Select up to 25 distinct release tokens.");
+  const selected = selections.map((selection) => {
+    const parts = /^([^#]+)#([1-9]\d*):[a-f0-9]{64}$/.exec(selection.token);
+    const repo = repositories.find(({ repository }) => repository === parts?.[1]);
+    const number = Number(parts?.[2]);
+    if (repo === undefined || !repo.pullRequests.includes(number))
+      throw new CliUsageError("Select release tokens for PRs in the supplied scope.");
+    return { repo, target: { ...selection, number } };
+  });
+  const repo = selected[0]!.repo;
+  if (selected.some((selection) => selection.repo !== repo))
+    throw new CliUsageError("Stage release selections for one local repository per invocation.");
+  return { repo, targets: selected.map(({ target }) => target) };
+}
+
+export type SelectedReleaseTargets = ReturnType<typeof selectedPullRequests>;
+
 export async function readSavedReleaseSelections(
   path: string,
   scope: { readonly scopePath: string; readonly repositories: readonly ReleaseRepository[] },

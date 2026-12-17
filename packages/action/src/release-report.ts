@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
+import { evaluateReleaseReportPolicy } from "@clarissimi/core";
 import {
   CONTRIBUTIONS_JSONL_PATH,
   RendererValidationError,
   buildReleaseReportRepository,
   buildScopedReleaseNotesFromRecords,
   compareReleaseReport,
-  evaluateReleaseReportPolicy,
   readScopedContributionRecords,
   renderPrettyJson,
   renderReleaseNotesMarkdown,

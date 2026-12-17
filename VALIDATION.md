@@ -1,5 +1,23 @@
 # Validation
 
+## 2026-12-18 v1.21.0 release policy and staging boundaries
+
+Windows check passed 1,218 tests with four POSIX permissions cases skipped. Ubuntu WSL
+check passed 1,219 tests with one skip. Combined failure cases verified that an unavailable
+current ledger takes precedence over a changed selection and incomplete coverage. A report
+containing only confirmation metadata could pass coverage while failing comparability.
+
+Against the installed 1.20.0 CLI, twelve offline report comparisons and a fixture-backed
+plan matched byte for byte, including exit codes. The new CLI resumed a 1.20.0 saved plan
+and staging journal without network access. Four local Action runs matched the v1.20.0
+bundle on stdout, stderr and exit status for matching and changed scopes, advisory and
+required policies, and a missing ledger.
+
+Lint, format, docs, smoke, migration, installed CLI verification and Action bundle checks
+passed. Release readiness passed in WSL with the CI tool versions after Windows lacked
+ssealed. Hosted workflows, live provider calls, macOS and publication were outside this
+local refactor. The existing 1.20.0 binaries can read the same reports and progress files.
+
 ## 2026-12-07 v1.20.0 release handoff and repeatable draft composition
 
 The handoff bound the exact report, acknowledgments, repository scope digests, and baseline

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import { aggregateReleaseStatus } from "@clarissimi/core";
 import {
   CONTRIBUTIONS_JSONL_PATH,
   RendererValidationError,
@@ -69,8 +70,7 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
     const notes = buildScopedReleaseNotesFromRecords(sources);
     const unavailable = snapshots.filter(({ ledgerStatus }) => ledgerStatus !== "valid");
     const partialConfirmations = confirmations.filter(({ status }) => status === "partial");
-    const status =
-      unavailable.length > 0 || partialConfirmations.length > 0 ? "partial" : "complete";
+    const status = aggregateReleaseStatus(snapshots, confirmations);
     const report = renderPrettyJson({
       schemaVersion: RELEASE_REPORT_SCHEMA,
       status,

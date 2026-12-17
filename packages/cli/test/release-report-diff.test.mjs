@@ -330,6 +330,32 @@ test("current coverage distinguishes unknown reports and keeps ranges per reposi
   assert.match(human.stdout, /Required current tag coverage is partial/);
 });
 
+test("required comparison prioritizes an unavailable ledger over scope and coverage failures", async (t) => {
+  const cwd = await workspace(t);
+  const first = "sample/first";
+  const last = "sample/last";
+  const required = ["--require-comparable", "--require-confirmed-coverage"];
+  await save(cwd, baseline, snapshot([repository(first, [1]), repository(last, [2])]));
+  for (const missing of [first, last]) {
+    const other = missing === first ? last : first;
+    await save(
+      cwd,
+      current,
+      snapshot([repository(other, [3]), repository(missing, [4], "missing")]),
+    );
+    const result = await verify(cwd, required, 4);
+    assert.equal(result.verification.comparability, "ledger_unavailable");
+    assert.equal(result.verification.currentCoverage.status, "unknown");
+    const selected = await verify(cwd, [...required, "--repo", other], 6);
+    assert.equal(selected.verification.comparability, "not_comparable");
+  }
+  await save(cwd, current, snapshot([], [coverage(first, 0, 0, "complete")]));
+  await save(cwd, baseline, snapshot([]));
+  const empty = await verify(cwd, required, 6);
+  assert.equal(empty.verification.comparability, "not_comparable");
+  assert.equal(empty.verification.currentCoverage.status, "complete");
+});
+
 function snapshot(repositories, confirmations) {
   return {
     schemaVersion: "clarissimi.release-recognition-report/v1",

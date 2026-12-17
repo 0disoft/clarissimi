@@ -100,6 +100,12 @@ ADR 0067 shares candidate-only collection in `packages/github`, local selection 
 `packages/cli`, and All Contributors decision validation and proposal merging in `packages/renderers`.
 Core supplies the canonical JSON hash also used by draft approval.
 
+Core owns pure release policy decisions for current ledger availability, comparison eligibility,
+and required confirmation coverage. Renderers supply comparison facts. CLI and Action select
+the applicable checks and translate their results into diagnostics and exit codes.
+The CLI validates both saved and direct selections before passing one repository and its
+ordered targets to the staging executor. Only that executor coordinates draft writes and resume.
+
 ADR 0068 places release scope, inventory, planning, and staging in the CLI. The release flow reuses
 GitHub candidate discovery. Renderers provide the existing ledger key lookup and release notes
 projection over approved records.

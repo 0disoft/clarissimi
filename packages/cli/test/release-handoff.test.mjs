@@ -95,6 +95,19 @@ test("handoff enforces requested policies before creating output", async (t) => 
     4,
   );
   assert.equal(ledger.code, "ledger_unavailable");
+  const combined = await aggregate(
+    "combined",
+    [
+      "--handoff",
+      "--baseline",
+      "different-report/report.json",
+      "--require-comparable",
+      "--require-confirmed-coverage",
+    ],
+    4,
+  );
+  assert.equal(combined.code, "ledger_unavailable");
+  await assert.rejects(readdir(join(cwd, "combined")), { code: "ENOENT" });
   await aggregate("no-baseline", ["--handoff", "--require-comparable"], 1);
   await aggregate("no-handoff", ["--require-confirmed-coverage"], 1);
   for (const path of ["mismatch", "coverage", "scope", "ledger", "no-baseline", "no-handoff"])

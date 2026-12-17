@@ -1,9 +1,4 @@
-import {
-  compareSavedReleaseReports,
-  evaluateReleaseReportPolicy,
-  hasValidReleaseReportScope,
-  type ReleaseReportBaselineIssue,
-} from "@clarissimi/renderers";
+import { hasValidReleaseReportScope, type ReleaseReportBaselineIssue } from "@clarissimi/renderers";
 import {
   isReleaseSha256,
   MAX_RELEASE_REPORT_BYTES,
@@ -93,21 +88,6 @@ export function validateReport(value: unknown, label: string, selectedRepository
       `${label} has a mismatched scope SHA-256 for ${invalidScope.repository}.`,
     );
   return report;
-}
-
-export function evaluateComparability(diff: ReturnType<typeof compareSavedReleaseReports>) {
-  const selections = diff.repositories.filter(
-    ({ comparison }) => comparison.status !== "no_selection",
-  );
-  if (selections.length === 0) return evaluateReleaseReportPolicy(null, undefined, true);
-  const results = selections.map(({ currentLedgerStatus, comparison }) =>
-    evaluateReleaseReportPolicy(currentLedgerStatus, comparison.status, true),
-  );
-  return results.includes("ledger_unavailable")
-    ? "ledger_unavailable"
-    : results.includes("not_comparable")
-      ? "not_comparable"
-      : "pass";
 }
 
 export const baselineIssueMessage: Record<ReleaseReportBaselineIssue, string> = {

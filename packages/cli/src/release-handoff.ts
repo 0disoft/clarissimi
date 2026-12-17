@@ -1,5 +1,6 @@
 import { dirname, join } from "node:path";
 
+import { aggregateReleaseStatus, evaluateSavedReleasePolicy } from "@clarissimi/core";
 import { assessReportedReleaseCoverage, compareSavedReleaseReports } from "@clarissimi/renderers";
 import {
   MAX_RELEASE_REPORT_BYTES,
@@ -16,7 +17,6 @@ import { writeFailure, writeOutput } from "./output.js";
 import { contentSha256 } from "./progress-files.js";
 import {
   baselineIssueMessage,
-  evaluateComparability,
   readBaselineReport,
   readExpectedSha256,
   RELEASE_LEDGER_UNAVAILABLE_EXIT,
@@ -91,10 +91,10 @@ export async function createReleaseHandoff(
           "report" in baseline ? baseline.report : baseline,
           current.report,
         );
-  const comparability =
-    policies.requireComparable && comparison !== undefined
-      ? evaluateComparability(comparison)
-      : null;
+  const { comparability, decision } = evaluateSavedReleasePolicy(
+    policies.requireComparable ? comparison?.repositories : undefined,
+    policies.requireConfirmedCoverage ? current.coverage : undefined,
+  );
   if (comparability === "ledger_unavailable")
     throw new ReleaseHandoffPolicyError(
       "ledger_unavailable",
@@ -108,7 +108,7 @@ export async function createReleaseHandoff(
       "not_comparable",
       "Required comparability failed for the selected release scopes.",
     );
-  if (policies.requireConfirmedCoverage && current.coverage !== "complete")
+  if (decision === "coverage_not_complete")
     throw new ReleaseHandoffPolicyError(
       "coverage_not_complete",
       `Required current tag coverage is ${current.coverage}.`,
@@ -123,7 +123,7 @@ export async function createReleaseHandoff(
     verification: {
       baselineComparison: comparison?.status ?? null,
       baselineDigest: baseline?.digest === "matched" ? "matched" : null,
-      comparability,
+      comparability: comparability ?? null,
       currentCoverage: current.coverage,
     },
   };
@@ -251,11 +251,7 @@ function reportMetadata(value: unknown) {
     throw new CliUsageError(
       "A release handoff requires an aggregate report with confirmation metadata.",
     );
-  const status =
-    report.repositories.some(({ ledgerStatus }) => ledgerStatus !== "valid") ||
-    report.confirmations.some((confirmation) => confirmation.status === "partial")
-      ? "partial"
-      : "complete";
+  const status = aggregateReleaseStatus(report.repositories, report.confirmations);
   if (
     value === null ||
     typeof value !== "object" ||

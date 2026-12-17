@@ -122,7 +122,7 @@ export function parseReleaseScopeConfirmation(value: unknown) {
     unresolvedCommits: unresolved.size,
     uninspectedCommits: total - inspected,
     scopes,
-  };
+  } as const;
 }
 
 export function parseReleaseReportSnapshot(value: unknown): ReleaseReportSnapshot | undefined {

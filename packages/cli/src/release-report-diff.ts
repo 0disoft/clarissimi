@@ -1,3 +1,4 @@
+import { evaluateSavedReleasePolicy } from "@clarissimi/core";
 import { assessCurrentReleaseCoverage, compareSavedReleaseReports } from "@clarissimi/renderers";
 import {
   isGitHubRepository,
@@ -11,7 +12,6 @@ import { resolveFromCwd, type CliIo } from "./io.js";
 import { writeOutput } from "./output.js";
 import {
   baselineIssueMessage,
-  evaluateComparability,
   parseReport,
   readBaselineReport,
   readExpectedSha256,
@@ -53,17 +53,19 @@ export async function runReleaseReportDiff(args: ParsedArgs, io: CliIo): Promise
     current,
     selectedRepository,
   );
-  const comparability = requireComparable ? evaluateComparability(diff) : undefined;
   const currentCoverage = requireCoverage
     ? assessCurrentReleaseCoverage(diff, selectedRepository)
     : undefined;
+  const { comparability, decision } = evaluateSavedReleasePolicy(
+    requireComparable ? diff.repositories : undefined,
+    currentCoverage?.status,
+  );
   const exitCode =
-    comparability === "ledger_unavailable"
+    decision === "ledger_unavailable"
       ? RELEASE_LEDGER_UNAVAILABLE_EXIT
-      : comparability === "not_comparable" ||
-          (currentCoverage !== undefined && currentCoverage.status !== "complete")
-        ? CLI_EXIT_CODES.policyRejection
-        : CLI_EXIT_CODES.success;
+      : decision === "pass"
+        ? CLI_EXIT_CODES.success
+        : CLI_EXIT_CODES.policyRejection;
   const verification = {
     ...(baseline.digest === undefined ? {} : { baselineDigest: baseline.digest }),
     ...("issue" in baseline ? { baselineIssue: baseline.issue } : {}),

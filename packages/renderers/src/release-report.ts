@@ -87,16 +87,7 @@ export function hasValidReleaseReportScope(report: ReleaseReportRepository): boo
   return report.scopeSha256 === scopeDigest(report.repository, report.pullRequests);
 }
 
-export function evaluateReleaseReportPolicy(
-  currentLedger: ReleaseReportLedgerStatus | null,
-  comparisonStatus: string | undefined,
-  requireComparable: boolean,
-) {
-  if (currentLedger !== null && currentLedger !== "valid") return "ledger_unavailable";
-  if (requireComparable && comparisonStatus !== "changed" && comparisonStatus !== "unchanged")
-    return "not_comparable";
-  return "pass";
-}
+export { evaluateReleaseReportPolicy } from "@clarissimi/core";
 
 export function compareReleaseReport(
   current: ReleaseReportRepository,

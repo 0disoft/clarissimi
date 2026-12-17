@@ -650,3 +650,35 @@ function textResponse(body, status = 200, headers = {}) {
     },
   };
 }
+
+test("GitHub preserves Retry-After when the error body disconnects or stalls", async () => {
+  for (const stall of [false, true]) {
+    let attempts = 0;
+    const delays = [];
+    const client = createGitHubPullRequestClient({
+      token: "fixture",
+      timeoutMs: 50,
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      fetch: async (_url, { signal }) => {
+        attempts++;
+        const body = new ReadableStream({
+          start(controller) {
+            const disconnect = () => controller.error(new Error("disconnected"));
+            if (stall) signal.addEventListener("abort", disconnect, { once: true });
+            else disconnect();
+          },
+        });
+        return new Response(body, { status: 429, headers: { "retry-after": "120" } });
+      },
+    });
+    await assert.rejects(client.findOpenPullRequest(lookupInput()), {
+      code: "rate_limited",
+      status: 429,
+      retryAfterMs: 120_000,
+    });
+    assert.equal(attempts, 1);
+    assert.deepEqual(delays, []);
+  }
+});

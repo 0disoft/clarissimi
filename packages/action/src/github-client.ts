@@ -418,6 +418,7 @@ async function requestJsonOnce(
   timeoutMs: number,
   maxResponseBytes: number,
 ): Promise<unknown> {
+  let failedResponse: Response | undefined;
   try {
     return await withTimeout(timeoutMs, async (signal) => {
       const response = await fetchImpl(url, {
@@ -431,6 +432,8 @@ async function requestJsonOnce(
         signal,
       });
 
+      // Keep HTTP retry semantics if the error body disconnects or times out.
+      if (!response.ok) failedResponse = response;
       const text = await readBoundedResponseText(response, maxResponseBytes);
       const body = parseOptionalJson(text);
       if (response.ok) {
@@ -443,6 +446,7 @@ async function requestJsonOnce(
     if (error instanceof ProposalPullRequestClientError) {
       throw error;
     }
+    if (failedResponse !== undefined) throw mapGitHubError(failedResponse, undefined);
     if (error instanceof RequestTimeoutError) {
       throw new ProposalPullRequestClientError(
         "timeout",

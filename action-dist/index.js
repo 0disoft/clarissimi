@@ -3675,6 +3675,7 @@ async function requestJsonWithRetry(fetchImpl, token, url, init, runtime) {
   throw lastError ?? new ProposalPullRequestClientError("unexpected", "GitHub pull request request failed without a result.");
 }
 async function requestJsonOnce(fetchImpl, token, url, init, timeoutMs, maxResponseBytes) {
+  let failedResponse;
   try {
     return await withTimeout2(timeoutMs, async (signal) => {
       const response = await fetchImpl(url, {
@@ -3687,6 +3688,8 @@ async function requestJsonOnce(fetchImpl, token, url, init, timeoutMs, maxRespon
         },
         signal
       });
+      if (!response.ok)
+        failedResponse = response;
       const text = await readBoundedResponseText2(response, maxResponseBytes);
       const body = parseOptionalJson2(text);
       if (response.ok) {
@@ -3698,6 +3701,8 @@ async function requestJsonOnce(fetchImpl, token, url, init, timeoutMs, maxRespon
     if (error instanceof ProposalPullRequestClientError) {
       throw error;
     }
+    if (failedResponse !== void 0)
+      throw mapGitHubError(failedResponse, void 0);
     if (error instanceof RequestTimeoutError2) {
       throw new ProposalPullRequestClientError("timeout", "GitHub pull request request timed out.", { retryable: true });
     }

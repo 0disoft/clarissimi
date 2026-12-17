@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -1025,3 +1026,66 @@ async function withTemp(callback) {
     await rm(path, { recursive: true, force: true });
   }
 }
+
+test("live CLI persists assessing before POST and requires explicit retry after a disconnect", async () => {
+  await withTemp(async (cwd) => {
+    const args = [
+      "recognize",
+      "--repo",
+      "sample/project",
+      "--prs",
+      "42",
+      "--mode",
+      "stage-draft",
+      "--progress",
+      "progress.json",
+      "--provider",
+      "openai-compatible",
+      "--provider-model",
+      "test-model",
+      "--json",
+    ];
+    const progress = join(cwd, "progress.json");
+    const api = githubApi();
+    const atDispatch = [];
+    async function invoke(...flags) {
+      let stdout = "";
+      const code = await runCli([...args, ...flags], {
+        cwd,
+        env: { CLARISSIMI_PROVIDER_TOKEN: "unit-token" },
+        stdout: (text) => {
+          stdout += text;
+        },
+        stderr: assert.fail,
+        fetch: async (url, init) => {
+          if (init.method === "GET") return api.fetch(url, init);
+          atDispatch.push([
+            init.method,
+            JSON.parse(readFileSync(progress, "utf8")).entries[0].status,
+          ]);
+          throw new TypeError("provider disconnected");
+        },
+      });
+      return { code, value: JSON.parse(stdout) };
+    }
+    const initial = await invoke();
+    assert.equal(initial.code, 4);
+    assert.deepEqual(atDispatch, [["POST", "assessing"]]);
+    const saved = await readFile(progress, "utf8");
+    assert.deepEqual(JSON.parse(saved).entries, [{ status: "assessing" }]);
+    const reads = api.requests.length;
+    const blocked = await invoke("--resume");
+    assert.equal(blocked.code, 1);
+    assert.match(blocked.value.message, /--retry-provider/);
+    assert.equal(api.requests.length, reads);
+    assert.equal(atDispatch.length, 1);
+    assert.equal(await readFile(progress, "utf8"), saved);
+    const retried = await invoke("--resume", "--retry-provider");
+    assert.equal(retried.code, 4);
+    assert.deepEqual(atDispatch, [
+      ["POST", "assessing"],
+      ["POST", "assessing"],
+    ]);
+    assert.equal(await readFile(progress, "utf8"), saved);
+  });
+});

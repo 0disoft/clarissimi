@@ -14,6 +14,14 @@ import {
 } from "../dist/index.js";
 import { ASSESSMENT_SCHEMA_VERSION, REDACTION_PLACEHOLDER } from "./support.mjs";
 
+test("excerpt truncation keeps complete Unicode characters within the limit", () => {
+  const emoji = "\u{1F600}";
+  const prefix = "a".repeat(1996);
+  assert.equal(prepareEvidenceExcerpt(prefix + emoji + "more").excerpt, prefix + "...");
+  assert.equal(prepareEvidenceExcerpt("a" + emoji + "more", 6).excerpt, "a" + emoji + "...");
+  assert.equal(prepareEvidenceExcerpt(emoji + "ab", 3).excerpt, "...");
+});
+
 const source = {
   repository: "example/project",
   event: "merged_pull_request",

@@ -74,7 +74,10 @@ export function prepareEvidenceExcerpt(
   const normalized = redacted.text.replace(/\s+/g, " ").trim();
   if (normalized.length === 0) return {};
   return {
-    excerpt: normalized.length > limit ? `${normalized.slice(0, limit - 3)}...` : normalized,
+    excerpt:
+      normalized.length > limit
+        ? `${normalized.slice(0, limit - 3).replace(/[\uD800-\uDBFF]$/u, "")}...`
+        : normalized,
     ...(redacted.report.changed ? { excerptRedactionReport: redacted.report } : {}),
   };
 }

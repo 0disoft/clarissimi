@@ -682,3 +682,48 @@ test("GitHub preserves Retry-After when the error body disconnects or stalls", a
     assert.deepEqual(delays, []);
   }
 });
+
+for (const found of [true, false]) {
+  test(
+    "incomplete 201 response triggers one lookup without replaying PR creation: " +
+      (found ? "found" : "missing"),
+    async () => {
+      const requests = [];
+      const input = createInput();
+      const client = createGitHubPullRequestClient({
+        token: "fixture",
+        fetch: async (url, init) => {
+          requests.push({ method: init.method, url: new URL(url) });
+          if (init.method === "POST") return Response.json({ number: 17 }, { status: 201 });
+          return Response.json(found ? [pullRequestResponse(17)] : []);
+        },
+      });
+      const result = client.createPullRequest(input);
+      if (found) {
+        assert.deepEqual(await result, {
+          number: 17,
+          url: "https://github.com/sample/project/pull/17",
+          headBranch: input.headBranch,
+          baseBranch: input.baseBranch,
+          title: input.title,
+        });
+      } else {
+        await assert.rejects(result, (error) => {
+          assert.ok(error instanceof ProposalPullRequestClientError);
+          assert.equal(error.code, "unexpected");
+          assert.match(error.message, /head and base refs/);
+          return true;
+        });
+      }
+      assert.deepEqual(
+        requests.map(({ method }) => method),
+        ["POST", "GET"],
+      );
+      const lookup = requests[1].url;
+      assert.equal(lookup.pathname, "/repos/sample/project/pulls");
+      assert.equal(lookup.searchParams.get("state"), "open");
+      assert.equal(lookup.searchParams.get("head"), "sample:" + input.headBranch);
+      assert.equal(lookup.searchParams.get("base"), input.baseBranch);
+    },
+  );
+}

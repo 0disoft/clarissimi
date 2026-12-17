@@ -44,7 +44,7 @@
   "devDependencies": {
     "@types/node": "26.x",
     "esbuild": "^0.28.2",
-    "oxfmt": "0.74.x",
+    "oxfmt": "0.83.x",
     "oxlint": "1.x",
     "typescript": "7.x"
   },

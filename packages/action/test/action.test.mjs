@@ -623,6 +623,7 @@ test("environment runner can use provider values from TypeScript config-path", a
     assert.equal(stderr, "");
     assert.equal(requests.length, 1);
     assert.equal(requests[0].body.model, "action-ts-config-model");
+    assert.equal(JSON.parse(stdout).mode, "dry-run");
   });
 });
 

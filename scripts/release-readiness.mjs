@@ -154,7 +154,7 @@ export const rootPackageManagerContract = {
 
 export const formatterContract = {
   dependency: "oxfmt",
-  versionRange: "0.74.x",
+  versionRange: "0.83.x",
   configPath: ".oxfmtrc.json",
   config: {
     endOfLine: "lf",
@@ -624,7 +624,7 @@ export const lintAndFormatDecisionDocumentContract = {
   path: "docs/adr/0059-refresh-development-toolchain.md",
   requiredSnippets: [
     "Refresh the root development toolchain with `pnpm update --latest`.",
-    "`oxfmt@0.74.x`",
+    "`oxfmt@0.83.x`",
     "run `oxfmt --check`",
     "cover maintained TypeScript, JavaScript, JSON, Markdown, and YAML files",
     "use `.oxfmtrc.json`",

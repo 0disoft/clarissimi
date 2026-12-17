@@ -21,17 +21,17 @@ contract verification instead of being treated as a lockfile-only update.
 
 Refresh the root development toolchain with `pnpm update --latest`.
 
-The accepted snapshot is:
+The accepted snapshot as of 2026-12-18 is:
 
-- `@types/node@26.6.5`
+- `@types/node@26.6.12`
 - `esbuild@0.28.2`
-- `oxfmt@0.74.0`
-- `oxlint@1.89.0`
+- `oxfmt@0.83.0`
+- `oxlint@1.98.0`
 - `typescript@7.0.2`
 
-The 2026-10-26 refresh declares `@types/node@26.x`, `oxlint@1.x`, and `typescript@7.x`
+The root manifest declares `@types/node@26.x`, `oxlint@1.x`, and `typescript@7.x`
 so compatible stable releases can be selected without editing the manifest. Pre-1.0 tools
-retain minor-version compatibility boundaries: `esbuild@^0.28.2` and `oxfmt@0.74.x`.
+retain minor-version compatibility boundaries: `esbuild@^0.28.2` and `oxfmt@0.83.x`.
 The pnpm lockfile records the exact reviewed versions; CI uses frozen installation.
 The existing `pnpm@11.7.0` package manager remains unchanged; pnpm 12 is a separate migration.
 
@@ -55,7 +55,7 @@ The versions above are a reviewed snapshot, not a permanent ban on compatible up
 maintainer-authorized refresh may replace the snapshot after the same dependency, build, package,
 and generated-output checks pass. New major versions remain deliberate migrations.
 
-Oxfmt 0.74.0 requires Tinypool 2.2.0 directly, so the previous `^2.1.2` security override
+Oxfmt 0.83.0 requires Tinypool 2.2.0 directly, so the previous `^2.1.2` security override
 is no longer needed and has been removed. The lockfile must retain a version that includes
 the fixes for GHSA-5gmw-xhrv-c9v3 and GHSA-85c8-ppgw-ccpr.
 

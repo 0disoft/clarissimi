@@ -73,13 +73,18 @@ export async function runRecognitionGaps(args: ParsedArgs, io: CliIo) {
     const incomplete = [];
     for (let batch = 1; batch <= state.batchCount; batch++) {
       const { selected, planned, lookups } = await readPlanningBatch(state, batch);
-      for (const actor of planned.candidates) add(actor);
+      // A retry can checkpoint a complete lookup before publishing its replacement index.
+      const replaced = new Set<string>();
       for (const { repository, pullRequestNumber: number, candidates } of lookups) {
         const key = repository + "#" + number;
-        if (planned.coverage.has(key)) continue;
+        if (planned.coverage.get(key)?.status === "complete") continue;
+        replaced.add(key);
         planned.coverage.set(key, { status: "complete", reasons: [] });
         for (const { accountId, login } of candidates)
           add({ repository, number, accountId, login });
+      }
+      for (const actor of planned.candidates) {
+        if (!replaced.has(actor.repository + "#" + actor.number)) add(actor);
       }
       for (const [repository, numbers] of selected)
         for (const pullRequestNumber of numbers) {

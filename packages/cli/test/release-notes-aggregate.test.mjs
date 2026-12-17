@@ -399,6 +399,42 @@ test("managed planning resumes interrupted batches, verifies plans and observes 
   assert.equal((await run(cwd, status)).code, 1);
 });
 
+test("gap inspection replaces stale batch failures with completed retry lookups", async (t) => {
+  const cwd = await workspace(t);
+  const manifest = await confirm(cwd, "scope", "sample/core", "checkouts/core", [1, 2]);
+  await writeFile(join(cwd, "checkouts/core/.clarissimi/contributions.jsonl"), "");
+  for (const work of ["unavailable", "partial"]) {
+    const args = ["release-plan", "--confirmed", manifest, "--all-batches", "--work-dir", work];
+    const inspect = ["recognition-gaps", "--work-dir", work];
+    const initial = await run(cwd, args, async (url) => {
+      const path = new URL(url).pathname;
+      if (work === "unavailable" || path.endsWith("/pulls/2") || path.endsWith("/comments"))
+        return new Response(null, { status: 403 });
+      if (path.endsWith("/reviews"))
+        return Response.json([{ id: 77, state: "APPROVED", user: { id: 77, login: "former" } }]);
+      return checkpointGitHub(url);
+    });
+    assert.equal(initial.code, 4);
+    const before = await run(cwd, inspect);
+    assert.equal(before.value.incomplete[0].status, work);
+    if (work === "partial")
+      assert.ok(before.value.entries.some((entry) => entry.accountId === "77"));
+
+    await interruptBatch(cwd, [...args, "--resume"]);
+    const gaps = await run(cwd, inspect);
+    assert.equal(gaps.code, 0);
+    assert.deepEqual(
+      gaps.value.entries.map((entry) => entry.accountId),
+      ["11", "22", "33", "44"],
+    );
+    assert.deepEqual(
+      gaps.value.incomplete.map((pr) => pr.pullRequestNumber),
+      [2],
+    );
+    assert.equal(gaps.value.counts.unrecorded, 4);
+  }
+});
+
 test("a killed managed batch can be inspected and resumed from its last complete lookup", async (t) => {
   const cwd = await workspace(t);
   const manifest = await confirm(cwd, "scope", "sample/core", "checkouts/core", [1, 2, 3]);

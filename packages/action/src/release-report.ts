@@ -12,6 +12,8 @@ import {
   readScopedContributionRecords,
   renderPrettyJson,
   renderReleaseNotesMarkdown,
+  composeReleaseDraft,
+  renderReleaseAcknowledgmentsSection,
   type ReleaseReportBaseline,
 } from "@clarissimi/renderers";
 import {
@@ -61,6 +63,15 @@ export async function runActionReleaseReport(
   );
   const summaryPath = await resolveReportOutput(env, workspace, "INPUT_SUMMARY_PATH", ".json");
   const notesPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_NOTES_PATH", ".md");
+  const composedPath = await resolveReportOutput(
+    env,
+    workspace,
+    "INPUT_RELEASE_COMPOSED_PATH",
+    ".md",
+  );
+  const draftPath = await resolveActionSummaryPath(env, "INPUT_RELEASE_DRAFT_PATH");
+  if ((draftPath === undefined) !== (composedPath === undefined))
+    throw new ActionUsageError("Use release-draft-path and release-composed-path together.");
   const snapshotPath = await resolveReportOutput(
     env,
     workspace,
@@ -87,6 +98,16 @@ export async function runActionReleaseReport(
         output !== undefined && (isPathInside(path, output) || isPathInside(output, path)),
     );
   if (
+    (composedPath !== undefined &&
+      overlapsOutput(composedPath, [
+        summaryPath,
+        notesPath,
+        snapshotPath,
+        baselinePath,
+        draftPath,
+      ])) ||
+    (draftPath !== undefined &&
+      overlapsOutput(draftPath, [summaryPath, notesPath, snapshotPath, baselinePath])) ||
     (snapshotPath !== undefined && overlapsOutput(snapshotPath, [summaryPath, notesPath])) ||
     (baselinePath !== undefined &&
       overlapsOutput(baselinePath, [summaryPath, notesPath, snapshotPath]))
@@ -124,6 +145,17 @@ export async function runActionReleaseReport(
   if (snapshot !== undefined && Buffer.byteLength(snapshot) > MAX_RELEASE_REPORT_BYTES)
     throw new ActionUsageError("Release snapshot exceeds its 32 MiB limit.");
   const markdown = report.status === "valid" ? report.markdown : undefined;
+  const composed =
+    draftPath !== undefined && report.status === "valid" && decision === "pass"
+      ? await composeWorkspaceDraft(
+          workspace,
+          draftPath,
+          renderReleaseAcknowledgmentsSection(
+            report.document,
+            report.pending.length ? "partial" : "complete",
+          ),
+        )
+      : undefined;
   if (snapshot !== undefined && snapshotPath !== undefined) {
     await mkdir(dirname(snapshotPath), { recursive: true });
     await writeFile(snapshotPath, snapshot, { encoding: "utf8", flag: "wx", mode: 0o600 });
@@ -132,7 +164,18 @@ export async function runActionReleaseReport(
     await mkdir(dirname(notesPath), { recursive: true });
     await writeFile(notesPath, markdown, { encoding: "utf8", flag: "wx", mode: 0o600 });
   }
+  if (composed && composedPath) {
+    await mkdir(dirname(composedPath), { recursive: true });
+    await writeFile(composedPath, composed.body, { encoding: "utf8", flag: "wx", mode: 0o600 });
+  }
   const summary: ActionReleaseReportSummary = {
+    ...(composed && composedPath
+      ? {
+          releaseComposedPath: composedPath,
+          releaseComposedSha256: createHash("sha256").update(composed.body).digest("hex"),
+          releaseDraftOperation: composed.operation,
+        }
+      : {}),
     ok: decision === "pass",
     mode: "release-report",
     inputSource: "release_scope",
@@ -260,7 +303,11 @@ async function readSingleRepositoryScope(
 async function resolveReportOutput(
   env: NodeJS.ProcessEnv,
   workspace: string,
-  name: "INPUT_SUMMARY_PATH" | "INPUT_RELEASE_NOTES_PATH" | "INPUT_RELEASE_SNAPSHOT_PATH",
+  name:
+    | "INPUT_SUMMARY_PATH"
+    | "INPUT_RELEASE_COMPOSED_PATH"
+    | "INPUT_RELEASE_NOTES_PATH"
+    | "INPUT_RELEASE_SNAPSHOT_PATH",
   extension: string,
 ) {
   const input = readEnvInput(env[name]);
@@ -309,6 +356,7 @@ async function readReleaseAcknowledgments(
       included: pullRequests.filter((number) => credited.has(number)),
       pending: pullRequests.filter((number) => !credited.has(number)),
       recordCount: selectedRecords.length,
+      document,
       markdown: renderReleaseNotesMarkdown(document),
       selectedRecords,
     } as const;
@@ -318,6 +366,24 @@ async function readReleaseAcknowledgments(
       return { status: "missing" } as const;
     return { status: "unreadable" } as const;
   }
+}
+
+async function composeWorkspaceDraft(workspace: string, path: string, section: string) {
+  if (!path.toLowerCase().endsWith(".md") || isPathInside(join(workspace, ".git"), path))
+    throw new ActionUsageError("Use a workspace Markdown draft outside Git metadata.");
+  let body: string;
+  try {
+    body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      await readActionInputBytes(path, MAX_RELEASE_REPORT_BYTES),
+    );
+  } catch {
+    throw new ActionUsageError("Release draft must be a readable UTF-8 file of at most 32 MiB.");
+  }
+  const result = composeReleaseDraft(body, section);
+  if (!result.ok) throw new ActionUsageError(result.message);
+  if (Buffer.byteLength(result.body) > MAX_RELEASE_REPORT_BYTES)
+    throw new ActionUsageError("Composed release draft exceeds 32 MiB.");
+  return result;
 }
 
 function isPortablePath(value: string) {

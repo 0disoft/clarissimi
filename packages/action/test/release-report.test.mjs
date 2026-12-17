@@ -587,3 +587,65 @@ function record(pullRequestNumber, id, login, repository) {
     source: { repository, event: "merged_pull_request", pullRequestNumber },
   };
 }
+
+test("release-report composes a separate offline draft and returns only its metadata", async (t) => {
+  const { root, ledger, env } = await checkout(t);
+  const body = "Private draft notes\r\n";
+  await writeFile(join(root, "input.md"), body);
+  await writeFile(ledger, JSON.stringify(record(42, "11", "writer", "sample/core")));
+  const inputs = {
+    ...env,
+    INPUT_RELEASE_DRAFT_PATH: "input.md",
+    INPUT_RELEASE_COMPOSED_PATH: "artifacts/composed.md",
+  };
+  const result = await run(inputs);
+  assert.equal(result.code, 0, result.stderr);
+  const summary = JSON.parse(result.stdout);
+  const output = await readFile(summary.releaseComposedPath, "utf8");
+  assert.equal(await readFile(join(root, "input.md"), "utf8"), body);
+  assert.ok(output.startsWith(body));
+  assert.match(output, /Release recognition coverage is partial/);
+  assert.match(output, /writer/);
+  assert.equal(summary.releaseDraftOperation, "inserted");
+  assert.equal(summary.releaseComposedSha256, createHash("sha256").update(output).digest("hex"));
+  const runner = await readFile(env.GITHUB_OUTPUT, "utf8");
+  assert.ok(runner.includes("release-composed-path=" + summary.releaseComposedPath));
+  assert.ok(runner.includes("release-composed-sha256=" + summary.releaseComposedSha256));
+  assert.ok(runner.includes("release-draft-operation=inserted"));
+  assert.doesNotMatch(
+    result.stdout + runner + (await readFile(env.GITHUB_STEP_SUMMARY, "utf8")),
+    /Private draft notes/,
+  );
+  const second = await run({
+    ...inputs,
+    INPUT_SUMMARY_PATH: "",
+    INPUT_RELEASE_NOTES_PATH: "",
+    INPUT_RELEASE_DRAFT_PATH: "artifacts/composed.md",
+    INPUT_RELEASE_COMPOSED_PATH: "again.md",
+  });
+  assert.equal(second.code, 0, second.stderr);
+  assert.equal(JSON.parse(second.stdout).releaseDraftOperation, "unchanged");
+  assert.equal(await readFile(join(root, "again.md"), "utf8"), output);
+});
+test("draft artifacts reject ambiguous inputs, overlaps and missing pairs before writing", async (t) => {
+  const { root, ledger, env } = await checkout(t);
+  await writeFile(ledger, "");
+  await writeFile(join(root, "bad.md"), "<!-- clarissimi:acknowledgments:start -->");
+  for (const [input, out] of [
+    ["bad.md", "out.md"],
+    ["../outside.md", "out.md"],
+    ["bad.md", ""],
+    ["", "out.md"],
+    ["bad.md", "artifacts/thanks.md"],
+    ["bad.md", "bad.md"],
+  ]) {
+    const result = await run({
+      ...env,
+      INPUT_RELEASE_DRAFT_PATH: input,
+      INPUT_RELEASE_COMPOSED_PATH: out,
+    });
+    assert.equal(result.code, 1, result.stderr);
+  }
+  await assert.rejects(readFile(join(root, "out.md")), { code: "ENOENT" });
+  await assert.rejects(readFile(join(root, "artifacts/thanks.md")), { code: "ENOENT" });
+});

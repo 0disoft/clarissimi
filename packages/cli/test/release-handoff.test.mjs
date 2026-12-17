@@ -318,3 +318,103 @@ async function workspace(t, { partial = false } = {}) {
       run("release-draft-compose", ["--handoff", handoff, "--draft", draft, "--out", out], code),
   };
 }
+
+test("draft sync verifies the target, previews by default and exports only changed local Markdown", async (t) => {
+  const { cwd, aggregate, read } = await workspace(t);
+  const { handoffPath } = await aggregate("release", ["--handoff"]);
+  const args = [
+    "release-draft-sync",
+    "--repo",
+    repository,
+    "--tag",
+    "v2",
+    "--handoff",
+    handoffPath,
+    "--json",
+  ];
+  const body = "Private opening\r\n" + start + "\r\nOld\r\n" + end + "\r\nPrivate footer";
+  let remote = { id: 71, tag_name: "v2", draft: true, published_at: null, body };
+  const listing = { ...remote };
+  let matches = [listing];
+  let calls = [];
+  const sync = async (flags, expected = 0) => {
+    let stdout = "";
+    calls = [];
+    const code = await runCli([...args, ...flags], {
+      cwd,
+      env: {},
+      stdout: (part) => {
+        stdout += part;
+      },
+      stderr: assert.fail,
+      fetch: async (url, init) => {
+        assert.equal(init.method, "GET");
+        const prefix = "https://api.github.com/repos/sample/core/releases";
+        assert.ok(url.startsWith(prefix));
+        const path = url.slice(prefix.length);
+        calls.push(path);
+        if (path === "?per_page=20&page=1")
+          return Response.json(Array.from({ length: 20 }, (_, i) => ({ tag_name: "other-" + i })));
+        if (path === "?per_page=20&page=2") return Response.json(matches);
+        assert.equal(path, "/71");
+        return Response.json(remote);
+      },
+    });
+    assert.equal(code, expected, stdout);
+    assert.doesNotMatch(stdout, /Private opening|Private footer/);
+    return JSON.parse(stdout);
+  };
+  const preview = await sync([]);
+  assert.equal(preview.dryRun, true);
+  assert.equal(preview.operation, "replaced");
+  assert.equal(preview.bodySha256, sha256(body));
+  assert.equal(preview.remoteUpdated, false);
+  assert.match(preview.preview, /Verified parser/);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(await sync(["--dry-run"]), preview);
+  const apply = ["--apply", "--out", "result.md", "--expected-body-sha256", preview.bodySha256];
+  await sync(["--apply"], 1);
+  assert.deepEqual(calls, []);
+  await sync([...apply, "--dry-run"], 1);
+  assert.deepEqual(calls, []);
+  args[4] = "wrong";
+  assert.equal((await sync([], 6)).code, "target_mismatch");
+  assert.deepEqual(calls, []);
+  args[4] = "v2";
+  remote.body = "changed";
+  assert.equal((await sync(apply, 6)).code, "body_digest_mismatch");
+  await assert.rejects(read("result.md"), { code: "ENOENT" });
+  remote.body = body;
+  const saved = await sync([...apply, "--handoff-sha256", preview.handoffSha256]);
+  const result = await read("result.md");
+  assert.equal(sha256(result), saved.composedSha256);
+  assert.ok(result.startsWith("Private opening\r\n" + start + "\r\n"));
+  assert.ok(result.endsWith(end + "\r\nPrivate footer"));
+  assert.doesNotMatch(result, /Old/);
+  await sync(apply, 1);
+  remote.body = result;
+  const again = await sync([
+    "--apply",
+    "--out",
+    "again.md",
+    "--expected-body-sha256",
+    sha256(result),
+  ]);
+  assert.equal(again.operation, "unchanged");
+  assert.equal(again.outputPath, null);
+  await assert.rejects(read("again.md"), { code: "ENOENT" });
+  remote.body = null;
+  assert.equal((await sync([])).operation, "inserted");
+  remote.body = start;
+  assert.equal((await sync([], 6)).code, "draft_conflict");
+  remote.draft = false;
+  assert.equal((await sync([], 6)).code, "draft_unavailable");
+  for (const items of [[], [listing, listing], [{ ...listing, draft: false }]]) {
+    matches = items;
+    assert.equal((await sync([], 6)).code, "draft_unavailable");
+    assert.ok(!calls.includes("/71"));
+  }
+  await writeFile(join(cwd, "release/acknowledgments.md"), "edited");
+  await sync([], 6);
+  assert.deepEqual(calls, []);
+});

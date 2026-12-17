@@ -139,6 +139,36 @@ This example uses the local Clarissimi Action checkout. In a consuming repositor
 Clarissimi ref that includes `release-report`. Markdown and JSON artifact paths are optional.
 For large Markdown results, use the artifact to read the full text.
 
+### Compose a draft from another release tool
+
+The example assumes a trusted checkout and an earlier Release Drafter step named `draft`.
+For [Release Please](https://github.com/googleapis/release-please-action#outputs), substitute
+the step's release notes output when available. This example prepares a local artifact for
+review. It does not modify an existing release or grant additional write permissions.
+
+```yaml
+- name: Save the upstream Markdown
+  shell: bash
+  env:
+    UPSTREAM_BODY: ${{ steps.draft.outputs.body }}
+  run: printf '%s' "$UPSTREAM_BODY" > upstream.md
+- name: Compose acknowledgments
+  id: compose
+  uses: ./
+  with:
+    mode: release-report
+    release-scope-path: release-review/scope-001.json
+    release-draft-path: upstream.md
+    release-composed-path: artifacts/composed.md
+- uses: actions/upload-artifact@v6
+  with:
+    name: composed-release
+    path: ${{ steps.compose.outputs.release-composed-path }}
+```
+
+Use `steps.compose.outputs.release-composed-sha256` to verify the downloaded file.
+Keep draft artifacts restricted to reviewers who may see unpublished notes.
+
 Set `release-snapshot-path: artifacts/current.json` to save a baseline for a later run. For
 comparison, place a trusted snapshot or a CLI aggregate `report.json` in the checkout and set
 `release-baseline-path` to that file. The Action reports PRs added or removed from the scope

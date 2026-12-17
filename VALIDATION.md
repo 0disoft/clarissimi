@@ -1,5 +1,20 @@
 # Validation
 
+## 2026-12-18 v1.27.0 release draft preview and local export
+
+Fixture GETs found an unpublished release on the second page and rechecked it by ID.
+Tests rejected duplicate matches, publication, changed digests, unrelated tags, edited
+handoffs and ambiguous Markdown. Local export preserved surrounding CRLF text and
+skipped unchanged content. The installed CLI produced identical bytes to local composition.
+The offline Action composed a separate artifact and reported its path, digest and operation
+without emitting private draft text to the runner outputs or summary.
+
+Windows check passed 1,235 tests with four POSIX skips. Ubuntu WSL passed 1,236 tests
+with one skip for missing pwsh. Both installed CLI checks, lint, format, documentation,
+migration, smoke, Action bundle freshness and WSL release readiness passed. No live
+GitHub release, hosted workflow, provider, macOS or publication checks were performed.
+Remote PATCH is unsupported by design because conditional updates are not guaranteed.
+
 ## 2026-12-18 v1.26.0 recognition gaps and linked evidence
 
 Offline checks reconciled plans, interrupted checkpoints, inbox drafts and approved records.

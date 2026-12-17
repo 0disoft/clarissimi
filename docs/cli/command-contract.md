@@ -216,6 +216,22 @@ independently. Policy rejection occurs before output creation.
 baseline decision is recorded by the generating run. The optional pin checks the exact
 manifest file bytes obtained through a trusted channel.
 
+`release-draft-sync --repo <owner/name> --tag <tag> --handoff <handoff.json>` verifies
+the same handoff files as local composition and checks for a matching confirmation head
+tag in the requested repository. The entire handoff section is used, including other
+repositories in an aggregate. Supply `--handoff-sha256` to pin the input. Preview is
+the default and accepts explicit `--dry-run`. The command uses GitHub GET requests only.
+Draft listing requires push access. The reader scans up to 50 pages of 20 releases,
+requires one unpublished match, and checks its ID, tag and publication state again on
+the detail response. An exhausted listing limit stops the operation.
+
+To export locally use `--apply --expected-body-sha256 <digest> --out <new.md>` together.
+The expected digest covers the UTF-8 bytes of the last fetched draft body, treating null
+as empty. The command never patches or publishes. The
+[GitHub conditional request rules](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
+do not guarantee an atomic release update. A digest check covers the local export only.
+Use a fresh preview if another tool subsequently edits the release.
+
 `release-draft-compose --handoff <handoff.json> [--handoff-sha256 <digest>] --draft <draft.md>
 --out <new.md>` verifies the handoff and writes a new UTF-8 Markdown file. It appends a
 managed section or replaces only the text between one standalone

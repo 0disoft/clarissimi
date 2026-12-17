@@ -50,6 +50,7 @@ import { recognizeFixture, recognizeGitHubFixture } from "./fixture.js";
 import { runRecognizeLive } from "./recognize-live.js";
 import { runRecognizeCandidates } from "./recognize-candidates.js";
 import { runReleaseNotes } from "./release-notes.js";
+import { runReleaseDraftSync } from "./release-draft-sync.js";
 import { runReleaseDraftCompose } from "./release-draft-compose.js";
 import { runReleaseHandoffVerify } from "./release-handoff.js";
 import { runReleaseNotesAggregate } from "./release-notes-aggregate.js";
@@ -156,6 +157,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<CliExi
         return await runReleaseReportDiff(args, io);
       case "release-handoff-verify":
         return await runReleaseHandoffVerify(args, io);
+      case "release-draft-sync":
+        return await runReleaseDraftSync(args, io);
       case "release-draft-compose":
         return await runReleaseDraftCompose(args, io);
       case "review-drafts":

@@ -5070,6 +5070,15 @@ function renderReleaseNotesMarkdown(document) {
   }
   return lines.join("\n");
 }
+function renderReleaseAcknowledgmentsSection(document, coverage) {
+  if (document.groups.length === 0)
+    return "";
+  const lines = ["## Release acknowledgments", ""];
+  if (coverage === "partial")
+    lines.push("> Release recognition coverage is partial.", "");
+  renderAcknowledgmentGroups(lines, document.groups, "###");
+  return lines.join("\n");
+}
 function renderAcknowledgmentGroups(lines, groups, heading) {
   for (const { contributionType, entries } of groups) {
     lines.push(`${heading} ${escapeMarkdown(contributionType)}`, "");
@@ -5088,6 +5097,112 @@ function renderIdentity({ repository, pullRequestNumber, login }) {
 }
 function literalMarkdown(value) {
   return escapeHtml(escapeMarkdown(value.replace(/\s+/g, " ").trim()));
+}
+
+// packages/renderers/dist/release-draft.js
+var START = "<!-- clarissimi:acknowledgments:start -->";
+var END = "<!-- clarissimi:acknowledgments:end -->";
+var ACKNOWLEDGMENTS_HEADING = /^ {0,3}#{1,6}[ \t]+Release acknowledgments(?:[ \t]+#+)?[ \t]*$/i;
+function composeReleaseDraft(draft, section) {
+  const bom = draft.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const body = draft.slice(bom.length);
+  const layout = inspectMarkdown(body);
+  if (layout.invalidMarkers)
+    return {
+      ok: false,
+      message: "The draft must contain at most one correctly ordered Clarissimi marker pair."
+    };
+  const sectionLayout = inspectMarkdown(section);
+  if (sectionLayout.opening !== void 0 || sectionLayout.invalidMarkers || sectionLayout.openBlock)
+    return {
+      ok: false,
+      message: "The acknowledgments section contains incomplete Markdown or Clarissimi markers."
+    };
+  if (section.length > 0 && layout.unmarkedHeading)
+    return {
+      ok: false,
+      message: "The draft already has an unmarked Release acknowledgments heading. Wrap that section in the Clarissimi markers."
+    };
+  if (layout.opening !== void 0 && layout.closing !== void 0) {
+    const { after, newline: newline2 } = layout.opening;
+    const inserted = sectionWithNewlines(section, newline2);
+    if (body.slice(after, layout.closing) === inserted)
+      return { ok: true, body: draft, operation: "unchanged" };
+    return {
+      ok: true,
+      body: bom + body.slice(0, after) + inserted + body.slice(layout.closing),
+      operation: "replaced"
+    };
+  }
+  if (section.length === 0)
+    return { ok: true, body: draft, operation: "unchanged" };
+  if (layout.openBlock)
+    return {
+      ok: false,
+      message: "Close the draft's open Markdown fence or comment before inserting acknowledgments."
+    };
+  const newline = /\r?\n/.exec(body)?.[0] ?? "\n";
+  const separator = body.length === 0 || /\r?\n[ \t]*\r?\n$/.test(body) ? "" : body.endsWith("\n") ? newline : newline.repeat(2);
+  return {
+    ok: true,
+    body: draft + separator + START + newline + sectionWithNewlines(section, newline) + END + newline,
+    operation: "inserted"
+  };
+}
+function inspectMarkdown(body) {
+  let opening;
+  let closing;
+  let invalidMarkers = false;
+  let unmarkedHeading = false;
+  let fence;
+  let comment = false;
+  for (const item of body.matchAll(/[^\n]*\n|[^\n]+$/g)) {
+    const raw = item[0];
+    const newline = raw.endsWith("\r\n") ? "\r\n" : raw.endsWith("\n") ? "\n" : "";
+    const line = raw.slice(0, raw.length - newline.length);
+    const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
+    if (fence !== void 0) {
+      if (marker !== null && marker[1]?.startsWith(fence) && marker[2]?.trim() === "")
+        fence = void 0;
+      continue;
+    }
+    if (!comment) {
+      if (line === START) {
+        if (opening !== void 0)
+          invalidMarkers = true;
+        else
+          opening = { after: item.index + raw.length, newline };
+        continue;
+      }
+      if (line === END) {
+        if (opening === void 0 || closing !== void 0)
+          invalidMarkers = true;
+        else
+          closing = item.index;
+        continue;
+      }
+      if (marker !== null && marker[1] !== void 0 && (marker[1].startsWith("~") || !marker[2]?.includes("`"))) {
+        fence = marker[1];
+        continue;
+      }
+      if ((opening === void 0 || closing !== void 0) && ACKNOWLEDGMENTS_HEADING.test(line))
+        unmarkedHeading = true;
+    }
+    comment = (comment || /^ {0,3}<!--/.test(line)) && !line.includes("-->");
+  }
+  return {
+    opening,
+    closing,
+    invalidMarkers: invalidMarkers || opening !== void 0 && closing === void 0,
+    unmarkedHeading,
+    openBlock: fence !== void 0 || comment
+  };
+}
+function sectionWithNewlines(section, newline) {
+  if (section.length === 0)
+    return "";
+  const normalized = section.replace(/\r?\n/g, newline);
+  return normalized.endsWith("\n") ? normalized : normalized + newline;
 }
 
 // packages/renderers/dist/release-report.js
@@ -6909,6 +7024,11 @@ async function writeGitHubOutputs(outputPath, summary, summaryJsonPath) {
       "release-unknown-pr-count": summary.releaseUnknownPullRequests.length,
       "release-approved-record-count": summary.releaseApprovedRecords,
       ...summary.releaseNotesPath === void 0 ? {} : { "release-notes-path": summary.releaseNotesPath },
+      ...summary.releaseComposedPath === void 0 ? {} : {
+        "release-composed-path": summary.releaseComposedPath,
+        "release-composed-sha256": summary.releaseComposedSha256,
+        "release-draft-operation": summary.releaseDraftOperation
+      },
       ...summary.releaseSnapshotPath === void 0 ? {} : { "release-snapshot-path": summary.releaseSnapshotPath },
       ...summary.releaseComparison === void 0 ? {} : { "release-comparison-status": summary.releaseComparison.status }
     });
@@ -7036,6 +7156,10 @@ async function runActionReleaseReport(env, io) {
   const pullRequests = await readSingleRepositoryScope(workspace, repository, env.INPUT_RELEASE_SCOPE_PATH);
   const summaryPath = await resolveReportOutput(env, workspace, "INPUT_SUMMARY_PATH", ".json");
   const notesPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_NOTES_PATH", ".md");
+  const composedPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_COMPOSED_PATH", ".md");
+  const draftPath = await resolveActionSummaryPath(env, "INPUT_RELEASE_DRAFT_PATH");
+  if (draftPath === void 0 !== (composedPath === void 0))
+    throw new ActionUsageError("Use release-draft-path and release-composed-path together.");
   const snapshotPath = await resolveReportOutput(env, workspace, "INPUT_RELEASE_SNAPSHOT_PATH", ".json");
   const baselinePath = resolveBaselinePath(workspace, env.INPUT_RELEASE_BASELINE_PATH);
   const baselineDigest = readEnvInput(env.INPUT_RELEASE_BASELINE_SHA256)?.toLowerCase();
@@ -7047,7 +7171,13 @@ async function runActionReleaseReport(env, io) {
   if (policy === "require-comparable" && baselinePath === void 0)
     throw new ActionUsageError("require-comparable needs a release-baseline-path.");
   const overlapsOutput = (path, outputs) => outputs.some((output) => output !== void 0 && (isPathInside(path, output) || isPathInside(output, path)));
-  if (snapshotPath !== void 0 && overlapsOutput(snapshotPath, [summaryPath, notesPath]) || baselinePath !== void 0 && overlapsOutput(baselinePath, [summaryPath, notesPath, snapshotPath]))
+  if (composedPath !== void 0 && overlapsOutput(composedPath, [
+    summaryPath,
+    notesPath,
+    snapshotPath,
+    baselinePath,
+    draftPath
+  ]) || draftPath !== void 0 && overlapsOutput(draftPath, [summaryPath, notesPath, snapshotPath, baselinePath]) || snapshotPath !== void 0 && overlapsOutput(snapshotPath, [summaryPath, notesPath]) || baselinePath !== void 0 && overlapsOutput(baselinePath, [summaryPath, notesPath, snapshotPath]))
     throw new ActionUsageError("Release baseline and report artifacts must use separate file paths.");
   const needsSnapshot = snapshotPath !== void 0 || baselinePath !== void 0;
   const report = await readReleaseAcknowledgments(workspace, repository, pullRequests);
@@ -7058,6 +7188,7 @@ async function runActionReleaseReport(env, io) {
   if (snapshot !== void 0 && Buffer.byteLength(snapshot) > MAX_RELEASE_REPORT_BYTES)
     throw new ActionUsageError("Release snapshot exceeds its 32 MiB limit.");
   const markdown = report.status === "valid" ? report.markdown : void 0;
+  const composed = draftPath !== void 0 && report.status === "valid" && decision === "pass" ? await composeWorkspaceDraft(workspace, draftPath, renderReleaseAcknowledgmentsSection(report.document, report.pending.length ? "partial" : "complete")) : void 0;
   if (snapshot !== void 0 && snapshotPath !== void 0) {
     await mkdir5(dirname5(snapshotPath), { recursive: true });
     await writeFile4(snapshotPath, snapshot, { encoding: "utf8", flag: "wx", mode: 384 });
@@ -7066,7 +7197,16 @@ async function runActionReleaseReport(env, io) {
     await mkdir5(dirname5(notesPath), { recursive: true });
     await writeFile4(notesPath, markdown, { encoding: "utf8", flag: "wx", mode: 384 });
   }
+  if (composed && composedPath) {
+    await mkdir5(dirname5(composedPath), { recursive: true });
+    await writeFile4(composedPath, composed.body, { encoding: "utf8", flag: "wx", mode: 384 });
+  }
   const summary = {
+    ...composed && composedPath ? {
+      releaseComposedPath: composedPath,
+      releaseComposedSha256: createHash5("sha256").update(composed.body).digest("hex"),
+      releaseDraftOperation: composed.operation
+    } : {},
     ok: decision === "pass",
     mode: "release-report",
     inputSource: "release_scope",
@@ -7199,6 +7339,7 @@ async function readReleaseAcknowledgments(workspace, repository, pullRequests) {
       included: pullRequests.filter((number) => credited.has(number)),
       pending: pullRequests.filter((number) => !credited.has(number)),
       recordCount: selectedRecords.length,
+      document,
       markdown: renderReleaseNotesMarkdown(document),
       selectedRecords
     };
@@ -7209,6 +7350,22 @@ async function readReleaseAcknowledgments(workspace, repository, pullRequests) {
       return { status: "missing" };
     return { status: "unreadable" };
   }
+}
+async function composeWorkspaceDraft(workspace, path, section) {
+  if (!path.toLowerCase().endsWith(".md") || isPathInside(join7(workspace, ".git"), path))
+    throw new ActionUsageError("Use a workspace Markdown draft outside Git metadata.");
+  let body;
+  try {
+    body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readActionInputBytes(path, MAX_RELEASE_REPORT_BYTES));
+  } catch {
+    throw new ActionUsageError("Release draft must be a readable UTF-8 file of at most 32 MiB.");
+  }
+  const result = composeReleaseDraft(body, section);
+  if (!result.ok)
+    throw new ActionUsageError(result.message);
+  if (Buffer.byteLength(result.body) > MAX_RELEASE_REPORT_BYTES)
+    throw new ActionUsageError("Composed release draft exceeds 32 MiB.");
+  return result;
 }
 function isPortablePath(value) {
   return !/[:\r\n\0]/.test(value) && (process.platform === "win32" || !value.includes("\\"));

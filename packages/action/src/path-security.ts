@@ -11,6 +11,8 @@ export async function resolveActionSummaryPath(
   inputName:
     | "INPUT_SUMMARY_PATH"
     | "INPUT_RELEASE_NOTES_PATH"
+    | "INPUT_RELEASE_COMPOSED_PATH"
+    | "INPUT_RELEASE_DRAFT_PATH"
     | "INPUT_RELEASE_SNAPSHOT_PATH" = "INPUT_SUMMARY_PATH",
 ): Promise<string | undefined> {
   const inputPath = readEnvInput(env[inputName]);

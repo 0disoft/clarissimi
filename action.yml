@@ -58,6 +58,12 @@ inputs:
   release-scope-path:
     description: Workspace-relative v1 PR scope JSON required by release-report.
     required: false
+  release-draft-path:
+    description: Existing workspace Markdown draft to compose in release-report mode.
+    required: false
+  release-composed-path:
+    description: New workspace Markdown artifact for the composed draft.
+    required: false
   release-notes-path:
     description: Optional new workspace-relative Markdown file for release-report acknowledgments.
     required: false
@@ -180,6 +186,15 @@ outputs:
   release-approved-record-count:
     description: Approved records included in release-report acknowledgments.
     value: ${{ steps.clarissimi.outputs.release-approved-record-count }}
+  release-composed-path:
+    description: Absolute path of the composed release draft.
+    value: ${{ steps.clarissimi.outputs.release-composed-path }}
+  release-composed-sha256:
+    description: SHA-256 of the composed release draft.
+    value: ${{ steps.clarissimi.outputs.release-composed-sha256 }}
+  release-draft-operation:
+    description: Whether acknowledgments were inserted, replaced or unchanged.
+    value: ${{ steps.clarissimi.outputs.release-draft-operation }}
   release-notes-path:
     description: Absolute path to the optional release-report Markdown artifact.
     value: ${{ steps.clarissimi.outputs.release-notes-path }}
@@ -213,6 +228,8 @@ runs:
         INPUT_STAGING_DIR: ${{ inputs.staging-dir }}
         INPUT_SUMMARY_PATH: ${{ inputs.summary-path }}
         INPUT_RELEASE_SCOPE_PATH: ${{ inputs.release-scope-path }}
+        INPUT_RELEASE_DRAFT_PATH: ${{ inputs.release-draft-path }}
+        INPUT_RELEASE_COMPOSED_PATH: ${{ inputs.release-composed-path }}
         INPUT_RELEASE_NOTES_PATH: ${{ inputs.release-notes-path }}
         INPUT_RELEASE_SNAPSHOT_PATH: ${{ inputs.release-snapshot-path }}
         INPUT_RELEASE_BASELINE_PATH: ${{ inputs.release-baseline-path }}

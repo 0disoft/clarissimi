@@ -170,6 +170,13 @@ the manifest SHA-256. Partial report status remains visible when no approved ack
 are available. Digest or report metadata mismatches exit `6`. Invalid input or an existing
 draft output path exits `1`, and output I/O failures exit `7`.
 
+`release-draft-sync --json` reports the repository, tag, release ID, operation, coverage
+status, `bodySha256`, `composedSha256`, `handoffSha256`, `dryRun` and `remoteUpdated: false`.
+The preview contains just the new managed section, or null for unchanged output.
+`outputPath` is null unless a changed local file was saved. CLI usage errors exit 1,
+GitHub read failures exit 4, and mismatched targets, non-draft releases, digest conflicts
+and ambiguous Markdown exit 6. Local output failures exit 7.
+
 `release-report-diff --json` emits `clarissimi.release-report-diff/v1` with `status` and
 `repositories` in name order. Each repository includes baseline and current ledger status,
 confirmation coverage, and a `comparison` with PR changes and approval counts. A null ledger

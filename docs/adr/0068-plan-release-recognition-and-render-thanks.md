@@ -254,3 +254,15 @@ PR and stable GitHub account ID. Recorded identities take precedence over inbox 
 An approval choice alone does not prove a ledger entry. Keep missing and partial reads
 visible even when there are no candidates. Recheck explicit evidence anonymously and
 stage under the same ledger lock and inbox constraints as release planning.
+
+## Preview a GitHub release draft and export locally
+
+GitHub's [conditional request guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate)
+excludes PATCH unless the endpoint explicitly supports it. The
+[release update contract](https://docs.github.com/en/rest/releases/releases#update-a-release)
+provides no atomic body precondition. Use GET only. Never publish or patch a release.
+Verify the handoff and its repository and head tag, find one unpublished draft, then
+read it by ID. Preview by default. Explicit local application checks the current body
+digest and saves only changed Markdown to a new file. Keep the existing local composer.
+Release-report may also compose a workspace draft from scoped approved records into a
+separate artifact without additional permissions or a network client.

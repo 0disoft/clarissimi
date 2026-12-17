@@ -481,6 +481,30 @@ async function verifyInstalledScopeConfirmation({
   const draft = join(cwd, "release-draft.md");
   const draftBody = "# Changes\n\nExisting launch notes.\n";
   await writeFile(draft, draftBody, "utf8");
+  const draftFixture =
+    "data:text/javascript," +
+    encodeURIComponent(
+      "globalThis.fetch=async(url,init)=>{if(init.method!=='GET')throw Error('Expected a read');const draft={id:42,tag_name:'v2',draft:true,published_at:null,body:" +
+        JSON.stringify(draftBody) +
+        "};return Response.json(String(url).endsWith('/42')?draft:[draft])}",
+    );
+  const syncFlags = [...handoffFlags, "--repo", "sample/project", "--tag", "v2"];
+  const preview = await invoke("release-draft-sync", syncFlags, 0, ["--import", draftFixture]);
+  assert.equal(preview.dryRun, true);
+  assert.equal(preview.remoteUpdated, false);
+  const local = await invoke(
+    "release-draft-sync",
+    [
+      ...syncFlags,
+      "--apply",
+      "--expected-body-sha256",
+      preview.bodySha256,
+      "--out",
+      join(cwd, "synced-release.md"),
+    ],
+    0,
+    ["--import", draftFixture],
+  );
   const composed = await invoke("release-draft-compose", [
     ...handoffFlags,
     "--draft",
@@ -491,6 +515,7 @@ async function verifyInstalledScopeConfirmation({
   assert.equal(composed.operation, "inserted");
   assert.equal(await readFile(draft, "utf8"), draftBody);
   const merged = await readFile(composed.outputPath, "utf8");
+  assert.equal(await readFile(local.outputPath, "utf8"), merged);
   assert.ok(merged.startsWith(draftBody));
   assert.ok(merged.includes(section));
   const repeated = await invoke("release-draft-compose", [

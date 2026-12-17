@@ -271,6 +271,21 @@ Keep `handoff.json`, `report.json`, and `acknowledgments.md` together. Obtain th
 through a trusted run or transfer its SHA-256 through a trusted channel and use
 `--handoff-sha256` during verification and composition.
 
+To preview an unpublished GitHub release, provide a token with draft visibility through
+`GITHUB_TOKEN` or `GH_TOKEN`. Use the exact repository and head tag from the handoff.
+Review the preview and substitute both printed digests in the second command.
+
+```sh
+clarissimi release-draft-sync --repo owner/core --tag v1.1.0 --handoff release-report/handoff.json --dry-run
+clarissimi release-draft-sync --repo owner/core --tag v1.1.0 --handoff release-report/handoff.json --handoff-sha256 "$HANDOFF_SHA" --apply --expected-body-sha256 "$BODY_SHA" --out reviewed-release.md
+```
+
+The CLI only reads GitHub. `--apply` saves a changed local draft. Review the file before
+copying it into your release workflow. If the remote draft has changed since export,
+preview it again. An unchanged result creates no file. See the
+[GitHub release API](https://docs.github.com/en/rest/releases/releases#list-releases)
+for draft access requirements.
+
 Save the existing release draft body as Markdown and create a separate composed copy.
 
 ```sh

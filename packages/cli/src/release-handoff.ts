@@ -32,7 +32,7 @@ interface HandoffOptions {
   readonly policies: ReleaseHandoffPolicies;
 }
 
-class ReleaseHandoffPolicyError extends Error {
+export class ReleaseHandoffPolicyError extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -216,6 +216,7 @@ export async function readVerifiedHandoff(args: ParsedArgs, io: CliIo) {
     handoffPath,
     handoffSha256,
     manifest,
+    hasTarget: current.hasTarget,
     section: decodeReleaseMarkdown(section, "Acknowledgments section"),
   };
 }
@@ -264,5 +265,20 @@ function reportMetadata(value: unknown) {
     status,
     scopes: report.repositories.map(({ repository, scopeSha256 }) => ({ repository, scopeSha256 })),
     coverage: assessReportedReleaseCoverage(report).status,
+    hasTarget: (repository: string, tag: string) =>
+      "confirmations" in value &&
+      Array.isArray(value.confirmations) &&
+      value.confirmations.some(
+        (item: unknown) =>
+          item !== null &&
+          typeof item === "object" &&
+          "repository" in item &&
+          item.repository === repository &&
+          "head" in item &&
+          item.head !== null &&
+          typeof item.head === "object" &&
+          "tag" in item.head &&
+          item.head.tag === tag,
+      ),
   } as const;
 }

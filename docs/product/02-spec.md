@@ -450,3 +450,10 @@ PR collection separately from outstanding contributions. Never publish these cla
 or contributor scores. Maintainers may link the verified author of a public issue or PR in
 the same repository to a confirmed merged PR. Create only an ordinary review draft, with
 no inference about the impact or relevance of the link and no automatic approval.
+
+## Release draft integration
+
+Maintainers may compare a verified handoff against an existing unpublished GitHub release.
+The CLI previews or exports a separate local Markdown file. The release-report Action can
+compose an existing local draft and expose its new path and digest. Preserve user-authored
+Markdown outside the managed acknowledgment block. These operations never publish.

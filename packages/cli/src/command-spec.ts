@@ -770,6 +770,37 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     ],
   },
   {
+    name: "release-draft-sync",
+    description:
+      "Preview a GitHub release draft or apply acknowledgments to a new local file only.",
+    usage:
+      "clarissimi release-draft-sync --repo <owner/name> --tag <tag> --handoff <handoff.json> [--handoff-sha256 <digest>] [--dry-run | --apply --expected-body-sha256 <digest> --out <new.md>] [--json]",
+    flags: [
+      { name: "repo", description: "GitHub release repository.", valueLabel: "owner/name" },
+      { name: "tag", description: "Exact draft tag from the confirmed range.", valueLabel: "tag" },
+      {
+        name: "handoff",
+        description: "Verified local release handoff.",
+        valueLabel: "handoff.json",
+      },
+      { name: "handoff-sha256", description: "Pin the verified handoff.", valueLabel: "digest" },
+      { name: "dry-run", description: "Preview without writing (default)." },
+      { name: "apply", description: "Apply to a new local Markdown file only." },
+      {
+        name: "expected-body-sha256",
+        description: "Require the previewed GitHub body digest.",
+        valueLabel: "digest",
+      },
+      {
+        name: "out",
+        description: "New local Markdown file for changed content.",
+        valueLabel: "new.md",
+      },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
     name: "release-draft-compose",
     description: "Insert or replace verified acknowledgments in a new Markdown release draft.",
     usage:

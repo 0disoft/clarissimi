@@ -150,6 +150,9 @@ export interface ActionReleaseReportSummary {
   readonly releaseUnknownPullRequests: readonly number[];
   readonly releaseApprovedRecords: number;
   readonly releaseNotesPath?: string;
+  readonly releaseComposedPath?: string;
+  readonly releaseComposedSha256?: string;
+  readonly releaseDraftOperation?: "inserted" | "replaced" | "unchanged";
   readonly releaseSnapshotPath?: string;
   readonly releaseComparison?: ReleaseReportComparison;
 }

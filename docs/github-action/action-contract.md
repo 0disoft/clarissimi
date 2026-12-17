@@ -158,6 +158,12 @@ the validated source of truth. Gate mode performs no provider or repository muta
 identify the workspace and `GITHUB_REPOSITORY`, and contain 1 to 25 distinct PRs. The mode reads
 at most 256 KiB of scope JSON and 32 MiB of ledger data. It uses no event, provider, repository
 config, Git commands, or GitHub API. The shared CLI renderer supplies the approved Markdown.
+Optional `INPUT_RELEASE_DRAFT_PATH` and `INPUT_RELEASE_COMPOSED_PATH` must be supplied
+together as separate workspace .md paths. Composition reads at most 32 MiB of UTF-8,
+preserves the source, and writes a new artifact of at most 32 MiB only on passing policy.
+PRs without approved records trigger a partial coverage notice when the section has entries.
+Empty sections clear managed text. An unchanged composition still produces a separate
+identical artifact for downstream steps. This mode never updates GitHub releases.
 Only report mode emits the `release-*` outputs. Its optional JSON and Markdown artifacts require
 new workspace-relative paths. A missing, invalid, or unreadable ledger marks every selected PR
 unknown, writes the diagnostic summary, and exits `4`. With a valid ledger, PRs without approved

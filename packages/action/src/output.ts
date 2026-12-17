@@ -81,6 +81,13 @@ export async function writeGitHubOutputs(
       ...(summary.releaseNotesPath === undefined
         ? {}
         : { "release-notes-path": summary.releaseNotesPath }),
+      ...(summary.releaseComposedPath === undefined
+        ? {}
+        : {
+            "release-composed-path": summary.releaseComposedPath,
+            "release-composed-sha256": summary.releaseComposedSha256,
+            "release-draft-operation": summary.releaseDraftOperation,
+          }),
       ...(summary.releaseSnapshotPath === undefined
         ? {}
         : { "release-snapshot-path": summary.releaseSnapshotPath }),

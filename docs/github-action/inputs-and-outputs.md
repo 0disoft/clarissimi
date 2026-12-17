@@ -26,6 +26,8 @@
   comment on the merged source pull request after a proposal succeeds
 - `mode`: `gate`, `dry-run`, `propose`, `commit`, `stage-draft`, `promote-draft`, or `release-report`, default `propose`
 - `release-scope-path`: workspace-relative v1 scope JSON for `release-report`
+- `release-draft-path` selects an existing workspace-relative UTF-8 Markdown draft.
+- `release-composed-path` names a new workspace-relative Markdown file. Supply both paths together in `release-report` mode.
 - `release-notes-path`: optional new workspace-relative Markdown target for `release-report`
 - `release-snapshot-path`: optional new workspace-relative JSON snapshot for `release-report`
 - `release-baseline-path`: optional workspace-relative release recognition report JSON for `release-report`
@@ -124,6 +126,9 @@ inapplicable; the approved draft file is the only assessment input. The independ
 
 Only `release-report` emits `release-ledger-status`, `release-included-pr-count`,
 `release-pending-pr-count`, `release-unknown-pr-count`, and `release-approved-record-count`.
+With paired draft paths, a passing report emits `release-composed-path`,
+`release-composed-sha256` and `release-draft-operation` (inserted, replaced or unchanged).
+The runner outputs exclude the draft body.
 It also emits `release-notes-path` when it writes the optional acknowledgment artifact.
 It emits `release-snapshot-path` for a written snapshot and `release-comparison-status` for an
 attempted baseline comparison. The comparison status is `unchanged`, `changed`,

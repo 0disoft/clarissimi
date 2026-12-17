@@ -22,6 +22,16 @@ import { isWithinDirectory, readBoundedReleaseBytes, releaseOutputPath } from ".
 
 const COMMAND = "release-draft-compose";
 
+export async function draftOutputPath(out: string, io: CliIo) {
+  if (![".md", ".markdown"].includes(extname(out).toLowerCase()))
+    throw new CliUsageError("--out must name a new Markdown file.");
+  const root = await canonicalFilePath(io.cwd);
+  const outputPath = await releaseOutputPath(out, io, { repositories: [{ root }] });
+  if (isWithinDirectory(join(root, ".git"), outputPath))
+    throw new CliUsageError("Save the composed draft outside Git metadata.");
+  return outputPath;
+}
+
 export async function runReleaseDraftCompose(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
   const draft = getStringFlag(args, "draft");
   const out = getStringFlag(args, "out");
@@ -36,10 +46,7 @@ export async function runReleaseDraftCompose(args: ParsedArgs, io: CliIo): Promi
 
   try {
     const { manifest, section, handoffSha256 } = await readVerifiedHandoff(args, io);
-    const root = await canonicalFilePath(io.cwd);
-    const outputPath = await releaseOutputPath(out, io, { repositories: [{ root }] });
-    if (isWithinDirectory(join(root, ".git"), outputPath))
-      throw new CliUsageError("Save the composed draft outside Git metadata.");
+    const outputPath = await draftOutputPath(out, io);
     const draftPath = resolveFromCwd(io.cwd, draft);
     const bytes = await readBoundedReleaseBytes(
       draftPath,

@@ -166,3 +166,7 @@ reuse the renderer comparison policy while retaining their own path and input va
 The CLI reconciles private recognition gap reports and stages explicit links. GitHub owns
 anonymous evidence and actor verification. Renderers stream validated ledger identities.
 Manual links use the existing merged PR source and ordinary assessment approval contract.
+
+GitHub owns read-only release draft discovery and ID lookup. The CLI owns handoff binding,
+preview, digest checks and local export. The Action owns optional workspace Markdown I/O
+and composed artifact outputs. Both consumers use the same renderer for managed blocks.

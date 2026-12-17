@@ -259,6 +259,50 @@ export function createGitHubReleaseClient(
   };
 }
 
+// Drafts require the releases list. The by-tag endpoint only returns published releases.
+export async function readGitHubReleaseDraft(
+  repository: string,
+  tag: string,
+  options: GitHubApiClientOptions,
+) {
+  if (!isGitHubRepository(repository) || !isGitHubTagName(tag))
+    throw new GitHubApiClientError("invalid_options", "Invalid release repository or tag.");
+  const { apiUrl, request } = createReadTransport(options);
+  const url = apiUrl + "/repos/" + repository + "/releases";
+  const size = 20;
+  let id: number | undefined;
+  for (let page = 1; page <= 50; page++) {
+    const entries = await request(url + "?per_page=" + size + "&page=" + page);
+    if (!Array.isArray(entries) || entries.length > size)
+      throw releaseResponseError("Invalid release listing.");
+    for (const entry of entries as unknown[]) {
+      assertRecord(entry, "release");
+      if (entry.tag_name !== tag) continue;
+      if (entry.draft !== true || entry.published_at !== null || id !== undefined) return undefined;
+      id = positiveIntegerOption(expectNumber(entry.id, "release.id"), "release ID");
+      if (!Number.isSafeInteger(id)) throw releaseResponseError("Invalid release ID.");
+    }
+    if (entries.length < size) break;
+    if (page === 50)
+      throw releaseResponseError(
+        "Release listing reached the page limit before verifying a unique draft.",
+      );
+  }
+  if (id === undefined) return undefined;
+  const draft = await request(url + "/" + id);
+  assertRecord(draft, "release draft");
+  if (
+    draft.id !== id ||
+    draft.tag_name !== tag ||
+    draft.draft !== true ||
+    draft.published_at !== null
+  )
+    return undefined;
+  if (draft.body !== null && typeof draft.body !== "string")
+    throw releaseResponseError("Expected a release body.");
+  return { id, body: draft.body ?? "" };
+}
+
 function releaseResponseError(message: string) {
   return new GitHubApiClientError("unexpected_response", message);
 }

@@ -236,6 +236,14 @@ A complete range with zero selected PRs qualifies. In an unscoped run, repositor
 in the baseline are outside the current coverage check. The policy applies to the ranges
 represented in the current report.
 
+All three planning forms accept `--concurrency <1-6>` and `--stats`. Staging rejects both.
+By default PRs are read serially with up to three linked issue reads. An explicit limit
+caps both outstanding PRs within a repository and GitHub reads including nested lookups.
+Use 1 for strictly serial reads. Reports and checkpoint writes retain input order.
+Repositories and batches stay sequential. Resume may use a different limit.
+Within one invocation, matching public issue reads share a pending request and successful
+results across batches (up to 8 MiB of serialized results). Failed reads are evicted.
+
 `release-plan --scope <path> [--out <plan.json>]` reads the canonical ledger and draft inbox for
 each checkout, and observes both inputs and the ledger writer lock. It uses the candidate-only GitHub
 read budget and never calls a recognition provider while planning. It reports the observed PR

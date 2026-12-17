@@ -316,7 +316,7 @@ test("managed planning resumes interrupted batches, verifies plans and observes 
   const args = ["release-plan", "--confirmed", manifest, "--all-batches", "--work-dir", "work"];
   const status = ["release-status", "--work-dir", "work"];
   const seen = [];
-  const first = await run(cwd, args, async (input) => {
+  const first = await run(cwd, [...args, "--concurrency", "3"], async (input) => {
     if (new URL(input).pathname.endsWith("/pulls/27")) return new Response(null, { status: 403 });
     return checkpointGitHub(input, { seen });
   });

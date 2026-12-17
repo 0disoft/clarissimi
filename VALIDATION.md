@@ -1,5 +1,20 @@
 # Validation
 
+## 2026-12-18 v1.24.0 bounded release planning
+
+Windows CLI fixture with 25 PRs sharing issue 7 and a 10 ms delay per fetch, three
+samples per mode. Median wall time was 2,408 ms on v1.23 (100 requests), 1,549 ms
+with concurrency 1 and 557 ms with concurrency 3 (76 requests each). Uninstrumented
+JSON matched the v1.23 output byte for byte. These are local timings, not live API results.
+A separate 26-PR run at concurrency 6 shared one issue across two batches, counted
+79 requests and 25 hits, and kept statistics out of both saved indexes. A 27-PR run
+resumed only PR 27 after a failure. Reusing finished work made no GitHub requests.
+
+Windows check passed 1,226 tests with four POSIX skips. Ubuntu WSL passed 1,227 with
+one skip for missing pwsh. Installed CLI verification passed on both systems. Lint,
+format, docs, smoke, migration, Action bundle freshness and WSL release readiness passed.
+Hosted workflows, live GitHub and provider calls, macOS and publication were outside this run.
+
 ## 2026-12-18 v1.23.0 individual review decisions
 
 A 20-draft review imported 16 approvals in manifest order, preserved three deferred drafts

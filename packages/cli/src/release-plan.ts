@@ -12,7 +12,8 @@ import {
 import { createCandidateGitHubClient } from "./candidate-discovery.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import { resolveFromCwd, writeTextFileExclusive, type CliIo } from "./io.js";
-import { writeFailure, writeOutput } from "./output.js";
+import { writeFailure } from "./output.js";
+import { createReleaseCollection } from "./release-collection.js";
 import { pathsReferToSameFile } from "./paths.js";
 import { runConfirmedReleasePlan } from "./release-plan-confirmed.js";
 import {
@@ -77,21 +78,24 @@ export async function runReleasePlan(args: ParsedArgs, io: CliIo): Promise<CliEx
           resume,
           retryProvider,
         };
-  const client = createCandidateGitHubClient(io, selections.length > 0);
   if (selections.length > 0) {
+    if (args.flags.has("concurrency") || args.flags.has("stats"))
+      throw new CliUsageError("--concurrency and --stats are for planning only.");
+    const client = createCandidateGitHubClient(io, true);
     const selected = selectedPullRequests(scope.repositories, selections);
     return stageReleaseSelection(args, io, scope.scopePath, client, selected, progress);
   }
 
   try {
+    const collection = createReleaseCollection(io, args);
     const planPath = out === undefined ? null : await releaseOutputPath(out, io, scope);
     const repositories: PlannedRepository[] = [];
     for (const repo of scope.repositories) {
-      repositories.push(await planReleaseRepository(repo, client));
+      repositories.push(await planReleaseRepository(repo, collection));
     }
     const { report, exitCode } = releasePlanReport(scope.scopePath, planPath, repositories);
     if (planPath !== null) await writeTextFileExclusive(planPath, renderPrettyJson(report));
-    writeOutput(reportOutput(io, args, report.ok), args, report, [
+    collection.writeOutput(reportOutput(io, args, report.ok), args, report, [
       ...(planPath === null ? [] : [`Saved release plan: ${planPath}`]),
       ...renderPlannedRepositories(repositories),
     ]);

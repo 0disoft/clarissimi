@@ -12,7 +12,8 @@ import { runAllReleaseBatches } from "./release-work.js";
 import { readConfirmedSelection } from "./confirmed-release-scope.js";
 import { CLI_EXIT_CODES, type CliExitCode } from "./exit-codes.js";
 import type { CliIo } from "./io.js";
-import { writeFailure, writeOutput } from "./output.js";
+import { writeFailure } from "./output.js";
+import { createReleaseCollection } from "./release-collection.js";
 import {
   resolveNewReleaseOutputDirectory,
   writeNewReleaseDirectory,
@@ -61,8 +62,10 @@ export async function runConfirmedReleasePlan(
     throw new CliUsageError("Confirmed batch --resume requires --plan-progress.");
 
   try {
+    const collection = createReleaseCollection(io, args);
     const scope = await readConfirmedSelection(io, inputs, all || progressFile !== undefined);
-    if (workDir !== undefined) return await runAllReleaseBatches(args, io, scope, workDir, resume);
+    if (workDir !== undefined)
+      return await runAllReleaseBatches(args, io, scope, workDir, resume, collection);
     if (out === undefined) throw new CliUsageError("Missing --out-dir.");
     const directory = await resolveNewReleaseOutputDirectory(io, out, scope.repositories);
     const { report, exitCode, entries } = await planConfirmedBatch(
@@ -72,10 +75,11 @@ export async function runConfirmedReleasePlan(
       directory,
       progressFile,
       resume,
+      collection,
     );
     const { indexPath, repositories, unqueried, parts } = report;
     await writeNewReleaseDirectory(directory, entries, indexPath);
-    writeOutput(reportOutput(io, args, report.ok), args, report, [
+    collection.writeOutput(reportOutput(io, args, report.ok), args, report, [
       `Saved confirmed release plan index: ${indexPath}`,
       ...renderPlannedRepositories(repositories),
       ...scope.confirmations

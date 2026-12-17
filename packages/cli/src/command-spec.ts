@@ -472,8 +472,17 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     description:
       "Check recognition for selected PRs across local repositories or stage selected drafts.",
     usage:
-      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...] [--progress <path> [--resume [--retry-provider]]] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>] [--plan-progress <path> [--resume]] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --all-batches --work-dir <directory> [--resume] [--json]",
+      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...] [--progress <path> [--resume [--retry-provider]]] [--concurrency <number>] [--stats] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>] [--plan-progress <path> [--resume]] [--concurrency <number>] [--stats] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --all-batches --work-dir <directory> [--resume] [--concurrency <number>] [--stats] [--json]",
     flags: [
+      {
+        name: "concurrency",
+        valueLabel: "number",
+        description: "Limit concurrent PRs and GitHub reads to 1–6 during planning only.",
+      },
+      {
+        name: "stats",
+        description: "Include GitHub request, reuse and timing statistics during planning only.",
+      },
       {
         name: "scope",
         description: "Read the local repository and PR scope file.",

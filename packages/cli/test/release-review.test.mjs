@@ -733,3 +733,82 @@ async function withTemp(callback) {
     await rm(cwd, { recursive: true, force: true });
   }
 }
+
+test("planning bounds nested GitHub reads and keeps scope order and saved v1 data", async () => {
+  await withTemp(async (cwd) => {
+    await writeScope(cwd, [scope("core", "sample/core", [42, 43, 44, 45, 46])]);
+    await putLedger(cwd, "core", []);
+    const api = fixtureApi();
+    let active = 0,
+      peak = 0;
+    const fetch = async (input, init) => {
+      active++;
+      peak = Math.max(peak, active);
+      try {
+        const path = new URL(input).pathname;
+        await new Promise((resolve) => setTimeout(resolve, path.endsWith("/pulls/42") ? 20 : 2));
+        if (path.includes("/issues/")) {
+          const number = Number(path.split("/").at(-1));
+          return Response.json({
+            number,
+            title: "Issue",
+            html_url: "https://github.com/sample/core/issues/" + number,
+            user: { id: 33, login: "reporter" },
+          });
+        }
+        const response = await api.fetch(input, init);
+        if (/pulls\/\d+$/.test(path)) {
+          const pr = await response.json();
+          return Response.json({
+            ...pr,
+            body: "Closes #7. Fixes #8. Resolves #" + (pr.number + 10) + ".",
+          });
+        }
+        return response;
+      } finally {
+        active--;
+      }
+    };
+    const serial = await run(cwd, [...planArgs, "--concurrency", "1"], fetch);
+    assert.equal(serial.code, 0, serial.stdout);
+    assert.equal(peak, 1);
+    const parallel = await run(
+      cwd,
+      [...planArgs, "--concurrency", "3", "--stats", "--out", "plan.json"],
+      fetch,
+    );
+    assert.equal(parallel.code, 0, parallel.stdout);
+    assert.equal(peak, 3);
+    const { stats, ...plan } = parallel.value;
+    assert.equal(stats.requests, 22);
+    assert.equal(stats.reusedIssues, 8);
+    assert.ok(stats.elapsedMs >= 0);
+    assert.deepEqual(plan, { ...serial.value, planPath: join(cwd, "plan.json") });
+    assert.deepEqual(JSON.parse(await readFile(plan.planPath, "utf8")), plan);
+    for (const n of ["0", "7", "1.5", "01", "x"])
+      assert.equal((await run(cwd, [...planArgs, "--concurrency", n])).code, 1);
+    const token = plan.repositories[0].pullRequests[0].entries[0].selectionToken;
+    for (const flags of [["--stats"], ["--concurrency", "2"]])
+      assert.equal((await run(cwd, [...planArgs, "--select", token, ...flags])).code, 1);
+  });
+});
+
+test("failed public issue lookups are retried on the next PR", async () => {
+  await withTemp(async (cwd) => {
+    await writeScope(cwd, [scope("core", "sample/core", [42, 43])]);
+    await putLedger(cwd, "core", []);
+    const api = fixtureApi();
+    let attempts = 0;
+    const result = await run(cwd, [...planArgs, "--stats"], (input, init) => {
+      if (new URL(input).pathname.endsWith("/issues/7") && ++attempts === 1)
+        return new Response(null, { status: 403 });
+      return api.fetch(input, init);
+    });
+    assert.equal(attempts, 2);
+    assert.equal(result.value.stats.reusedIssues, 0);
+    assert.deepEqual(
+      result.value.repositories[0].pullRequests.map((pr) => pr.status),
+      ["partial", "complete"],
+    );
+  });
+});

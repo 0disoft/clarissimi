@@ -110,6 +110,7 @@ The CLI validates both saved and direct selections before passing one repository
 ordered targets to the staging executor. Only that executor coordinates draft writes and resume.
 
 The CLI manages local release work directories, batch receipts, and read-only release status.
+It owns release planning concurrency, invocation-local public issue reuse and CLI statistics.
 Schemas validates persisted work metadata. Confirmed single and all-batch planning share
 the same scope loader, lookup checkpoints, candidate projection, and scoped plan writer.
 

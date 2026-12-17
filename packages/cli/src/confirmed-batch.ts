@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { renderPrettyJson } from "@clarissimi/renderers";
 
 import { CliUsageError } from "./args.js";
-import { createCandidateGitHubClient } from "./candidate-discovery.js";
+import type { ReleaseCollection } from "./release-collection.js";
 import { openConfirmedPlanProgress } from "./confirmed-plan-progress.js";
 import type { readConfirmedSelection } from "./confirmed-release-scope.js";
 import { CLI_EXIT_CODES } from "./exit-codes.js";
@@ -42,6 +42,7 @@ export async function planConfirmedBatch(
   directory: string,
   progressFile: string | undefined,
   resume: boolean,
+  collection: ReleaseCollection,
 ) {
   const { selected, batchCount, total, start } = selectConfirmedBatch(scope, batch);
   const checkpoint =
@@ -56,7 +57,6 @@ export async function planConfirmedBatch(
           selected,
           resume,
         );
-  const client = createCandidateGitHubClient(io);
   const repositories = [];
   const unqueried = [];
   for (const repo of scope.repositories) {
@@ -65,7 +65,7 @@ export async function planConfirmedBatch(
     if (pending.length > 0) unqueried.push({ repository: repo.repository, pullRequests: pending });
     if (checked.length > 0)
       repositories.push(
-        await planReleaseRepository({ ...repo, pullRequests: checked }, client, checkpoint),
+        await planReleaseRepository({ ...repo, pullRequests: checked }, collection, checkpoint),
       );
   }
   const plans = makeConfirmedPartPlans(directory, scope.parts, repositories);

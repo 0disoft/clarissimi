@@ -291,8 +291,12 @@ Date-based acknowledgments also accept a scope with no PR lists.
 }
 ```
 
+To speed up planning, try `clarissimi release-plan --scope release-scope.json --concurrency 3 --stats`.
+The same options work with confirmed plans and managed batches. Use 1 for serial GitHub
+reads and up to 6 for parallel reads. Omit both options when staging drafts.
+
 ```sh
-clarissimi release-plan --scope release-scope.json --out recognition-plan.json
+clarissimi release-plan --scope release-scope.json --out recognition-plan.json --concurrency 3 --stats
 clarissimi release-plan --scope release-scope.json --from-plan recognition-plan.json --repo owner/core --candidate 42:123456
 clarissimi release-notes --scope release-scope.json --scope-prs --out thanks.md
 clarissimi release-notes --scope release-scope.json --from 2026-07-01 --until 2026-08-01 --out monthly-thanks.md

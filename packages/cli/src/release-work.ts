@@ -28,7 +28,7 @@ import {
   writeTextFilesAtomically,
   type CliIo,
 } from "./io.js";
-import { writeOutput } from "./output.js";
+import type { ReleaseCollection } from "./release-collection.js";
 import { pathKey } from "./paths.js";
 import { assertRegularFile, contentSha256, parseProgressJson } from "./progress-files.js";
 import { RELEASE_PLAN_COMMAND, reportOutput } from "./release-planning.js";
@@ -134,6 +134,7 @@ export async function runAllReleaseBatches(
   scope: ConfirmedSelection,
   requested: string,
   resume: boolean,
+  collection: ReleaseCollection,
 ): Promise<CliExitCode> {
   if (!resume) {
     const directory = await resolveNewReleaseOutputDirectory(io, requested, [
@@ -172,7 +173,15 @@ export async function runAllReleaseBatches(
     const output = batchDirectory(directory, batch, generation);
     const progress = batchProgressPath(directory, batch);
     const existing = await assertRegularFile(progress, MAX_PROGRESS_BYTES);
-    const result = await planConfirmedBatch(io, scope, batch, output, progress, existing);
+    const result = await planConfirmedBatch(
+      io,
+      scope,
+      batch,
+      output,
+      progress,
+      existing,
+      collection,
+    );
     const { report, entries } = result;
     if (entries.some((entry) => Buffer.byteLength(entry.value) > MAX_RELEASE_REPORT_BYTES))
       throw new CliUsageError("A batch artifact exceeds 32 MiB.");
@@ -207,7 +216,7 @@ export async function runAllReleaseBatches(
         ? batches.length + 1
         : null;
   const ok = exitCode === CLI_EXIT_CODES.success;
-  writeOutput(
+  collection.writeOutput(
     reportOutput(io, args, ok),
     args,
     {

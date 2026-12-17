@@ -83,6 +83,12 @@ mismatched progress exits `1`. A moved tag exits `6` unless pinned resume was re
 and uninspected commits. A saved `partial` result is successful and retains coverage findings in
 the manifest. Invalid or changed inputs exit `1`. Local output failures exit `7`.
 
+Planning with `--stats` adds a human summary or a top-level JSON `stats` object.
+`requests` counts GitHub fetch attempts including pagination, `reusedIssues` counts shared
+public issue lookups including in-flight hits, and `elapsedMs` measures the invocation from
+collection setup through report preparation. Saved plans, indexes, progress, receipts and
+exit codes are unchanged. Reusing a complete work directory needs zero GitHub requests.
+
 `release-plan --json` reports `schemaVersion: clarissimi.release-plan/v1` with local ledger and
 inbox findings plus `pullRequests` per checkout. PRs report `complete`, `partial`, or `unavailable`
 and their coverage. Observed accounts report `recorded`, `pending_review`, `unrecorded`, or

@@ -22,6 +22,7 @@ import {
   observeReleaseInventory,
   recognitionStatus,
 } from "./release-inventory.js";
+import type { ReleaseCollection } from "./release-collection.js";
 import type { ReleaseRepository } from "./release-scope.js";
 import { RELEASE_PLAN_SCHEMA } from "./saved-release-plan.js";
 
@@ -97,19 +98,19 @@ export function renderPlannedRepositories(repositories: readonly PlannedReposito
 
 export async function planReleaseRepository(
   repo: ReleaseRepository,
-  client: LiveGitHubClient,
+  collection: ReleaseCollection,
   checkpoint?: CandidatePlanCheckpoint,
 ) {
   const inventory = await observeReleaseInventory(repo.root);
   const local = describeInventory(inventory);
   const pullRequests = [];
-  for (const pullRequestNumber of repo.pullRequests) {
-    const { candidates, ...result } = await readPlanCandidates(
-      repo,
-      pullRequestNumber,
-      client,
-      checkpoint,
-    );
+  for await (const [pullRequestNumber, lookup] of collection.orderedReads(
+    repo.pullRequests,
+    (number) => readPlanCandidates(repo, number, collection.client, checkpoint),
+  )) {
+    const { candidates, cached, ...result } = lookup;
+    if (!cached && result.status === "complete")
+      await checkpoint?.save(repo.repository, pullRequestNumber, candidates);
     pullRequests.push({
       pullRequestNumber,
       ...result,
@@ -164,6 +165,7 @@ async function readPlanCandidates(
       coverage: completeCoverage,
       reason: undefined,
       candidates: saved,
+      cached: true,
     };
   const { actors, ...result } = await readReleasePullRequest(repo, pullRequestNumber, client);
   const candidates = actors.map(({ contributor, roles, evidenceRefs, selectionToken }) => ({
@@ -173,9 +175,7 @@ async function readPlanCandidates(
     evidenceRefs,
     selectionToken,
   }));
-  if (result.status === "complete")
-    await checkpoint?.save(repo.repository, pullRequestNumber, candidates);
-  return { ...result, candidates };
+  return { ...result, candidates, cached: false };
 }
 
 export async function readReleasePullRequest(

@@ -227,3 +227,12 @@ It publishes a receipt after the batch index and scoped plans, and reuses comple
 only after verifying the saved artifacts. Incomplete batches reuse complete lookup checkpoints.
 Work metadata is local and never grants approval. Offline status observes the current ledger
 and draft inbox and can verify a review or handoff. Approval and publication stay explicit.
+
+## Bound planning reads per invocation
+
+Release planning may opt into one to six concurrent PRs within a repository. Apply the
+same budget to GitHub reads including linked issues. Keep repositories, batches and
+checkpoint writes ordered. Without a flag retain serial PR collection and the existing
+linked issue fan-out. Share pending and successful public issue reads within the command,
+with bounded retention and no failure caching. Staging always rechecks live evidence.
+Optional statistics describe only the invocation and never enter saved v1 artifacts.

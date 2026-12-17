@@ -44,17 +44,45 @@ function renderBashCompletion(): string {
     );
   }
 
-  lines.push("  esac", "", '  if [[ "$COMP_CWORD" -eq 2 && "$cur" != --* ]]; then');
-  lines.push('    case "$command" in');
+  lines.push(
+    "  esac",
+    "",
+    '  if [[ "$cur" != --* ]]; then',
+    '    local i choices=""',
+    '    case "$command" in',
+  );
+  const valuedOptions: string[] = [];
   for (const command of CLI_COMMAND_SPECS) {
     const values = command.positionals?.[0]?.values;
-    if (values !== undefined) {
-      lines.push(
-        `      "${command.name}") COMPREPLY=( $(compgen -W "${values.join(" ")}" -- "$cur") ); return ;;`,
-      );
+    if (!values) continue;
+    lines.push(`      "${command.name}") choices="${values.join(" ")}" ;;`);
+    for (const flag of command.flags) {
+      if (flag.valueLabel !== undefined) valuedOptions.push(`"${command.name}:--${flag.name}"`);
     }
   }
-  lines.push("    esac", "  fi", "", '  case "$command" in');
+  lines.push(
+    "    esac",
+    '    if [[ -n "$choices" ]]; then',
+    "      for ((i=2; i<COMP_CWORD; i++)); do",
+    '        case "$command:${COMP_WORDS[i]}" in',
+    `          ${valuedOptions.join("|")})`,
+    "            ((i+=1))",
+    // Bash normally splits --flag=value at the equals sign.
+    '            if [[ "${COMP_WORDS[i]}" == "=" ]]; then ((i+=1)); fi ;;',
+    "          *:--*) ;;",
+    "          *) break ;;",
+    "        esac",
+    "      done",
+    "      if ((i == COMP_CWORD)); then",
+    '        COMPREPLY=( $(compgen -W "$choices" -- "$cur") )',
+    "        return",
+    "      fi",
+    "      if ((i > COMP_CWORD)); then return; fi",
+    "    fi",
+    "  fi",
+    "",
+    '  case "$command" in',
+  );
 
   for (const command of CLI_COMMAND_SPECS) {
     lines.push(

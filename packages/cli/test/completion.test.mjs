@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -166,4 +167,42 @@ test("global and command help advertise completion without generating a script",
     assert.ok(!commandHelp.stdout.includes("clarissimi recognize"));
     assert.ok(!globalHelp.stdout.includes("Register-ArgumentCompleter"));
   });
+});
+
+test("Bash completes the analytics selector after flags and skips option values", async () => {
+  const bash =
+    process.platform === "win32"
+      ? join(
+          execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
+          "../../../bin/bash.exe",
+        )
+      : "bash";
+  const script = await run(["completion", "bash"], process.cwd());
+  assert.equal(script.exitCode, 0);
+  const cases = [
+    ["re", "recent-share"],
+    ["--json re", "recent-share"],
+    ["--ledger 'my file' --as-of 2026-07-01 --json re", "recent-share"],
+    ["--window-days=15 re", "recent-share"],
+    ["--window-days = 15 re", "recent-share"],
+    ["--ledger re", ""],
+    ["--ledger ''", ""],
+    ["--as-of = re", ""],
+    ["recent-share --json re", ""],
+    ["--json recent-share --win", "--window-days"],
+  ];
+  const lines = cases.flatMap(([args]) => [
+    `COMP_WORDS=(clarissimi analytics ${args})`,
+    "COMP_CWORD=$((${#COMP_WORDS[@]}-1))",
+    "_clarissimi_completion",
+    'echo "<${COMPREPLY[*]}>"',
+  ]);
+  const output = execFileSync(bash, ["--noprofile", "--norc"], {
+    input: script.stdout + lines.join("\n") + "\n",
+    encoding: "utf8",
+  });
+  assert.deepEqual(
+    output.trim().split(/\r?\n/),
+    cases.map(([, expected]) => `<${expected}>`),
+  );
 });

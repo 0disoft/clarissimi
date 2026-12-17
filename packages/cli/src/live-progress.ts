@@ -11,6 +11,13 @@ import {
 } from "@clarissimi/renderers";
 import type { ContributionAssessment } from "@clarissimi/schemas";
 
+import {
+  type DraftReceipt,
+  type DraftProgressEntry,
+  isRecord,
+  isDraftProgressOrdered,
+  parseDraftProgressEntry,
+} from "./draft-progress.js";
 import { CliUsageError } from "./args.js";
 import {
   canonicalFilePath,
@@ -33,17 +40,9 @@ export { contentSha256 } from "./progress-files.js";
 const SCHEMA = "clarissimi.recognition-progress/v1";
 const MAX_PROGRESS_BYTES = 2 * 1024 * 1024;
 
-interface DraftReceipt {
-  readonly filename: string;
-  readonly sha256: string;
-  readonly collectionCoverage: GitHubCollectionCoverage;
-}
-
-type Entry =
-  | { readonly status: "pending" }
-  | { readonly status: "assessing" }
-  | (DraftReceipt & { readonly status: "ready"; readonly draft: string })
-  | (DraftReceipt & { readonly status: "staged" });
+type Entry = DraftProgressEntry<
+  DraftReceipt & { readonly collectionCoverage: GitHubCollectionCoverage }
+>;
 
 interface ProgressPlan {
   readonly repository: string;
@@ -264,36 +263,16 @@ function parseProgress(text: string | undefined, plan: ProgressPlan): Entry[] {
       "Progress does not match the selected PRs, inbox, and provider options.",
     );
 
-  const entries = value.entries.map((entry: unknown, index: number): Entry => {
-    if (isRecord(entry)) {
-      if (entry.status === "pending" || entry.status === "assessing")
-        return { status: entry.status };
-      if (
-        typeof entry.filename === "string" &&
-        /^[A-Za-z0-9._-]+\.json$/.test(entry.filename) &&
-        typeof entry.sha256 === "string" &&
-        /^[a-f0-9]{64}$/.test(entry.sha256)
-      ) {
-        const receipt = {
-          filename: entry.filename,
-          sha256: entry.sha256,
-          collectionCoverage: parseCoverage(entry.collectionCoverage),
-        };
-        if (entry.status === "staged") return { status: "staged", ...receipt };
-        if (entry.status === "ready" && typeof entry.draft === "string") {
-          const ready = { status: "ready" as const, draft: entry.draft, ...receipt };
-          verifyDraft(ready.draft, ready, plan, plan.numbers[index]!);
-          return ready;
-        }
-      }
-    }
-    throw new CliUsageError("Progress contains an invalid PR state.");
+  const entries = value.entries.map((value: unknown, index: number): Entry => {
+    const entry = parseDraftProgressEntry(value, (receipt, fields) => ({
+      ...receipt,
+      collectionCoverage: parseCoverage(fields.collectionCoverage),
+    }));
+    if (!entry) throw new CliUsageError("Progress contains an invalid PR state.");
+    if (entry.status === "ready") verifyDraft(entry.draft, entry, plan, plan.numbers[index]!);
+    return entry;
   });
-  const firstUnstaged = entries.findIndex((entry) => entry.status !== "staged");
-  if (
-    firstUnstaged !== -1 &&
-    entries.slice(firstUnstaged + 1).some((entry) => entry.status !== "pending")
-  )
+  if (!isDraftProgressOrdered(entries))
     throw new CliUsageError("Progress contains PR states out of order.");
   return entries;
 }
@@ -331,8 +310,4 @@ async function writeProgress(write: () => Promise<void>): Promise<void> {
   } catch {
     throw new RecognitionProgressWriteError("Could not save the progress file.");
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -1,5 +1,12 @@
 import { renderPrettyJson, stableStringify } from "@clarissimi/renderers";
 
+import {
+  type DraftReceipt,
+  type DraftProgressEntry,
+  isRecord,
+  isDraftProgressOrdered,
+  parseDraftProgressEntry,
+} from "./draft-progress.js";
 import { CliUsageError } from "./args.js";
 import {
   canonicalFilePath,
@@ -15,17 +22,11 @@ const SCHEMA = "clarissimi.release-progress/v1";
 const MAX_PROGRESS_BYTES = 2 * 1024 * 1024;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/;
 
-export interface ReleaseDraftReceipt {
-  readonly filename: string;
-  readonly sha256: string;
+export interface ReleaseDraftReceipt extends DraftReceipt {
   readonly accountId: string;
 }
 
-export type ReleaseProgressEntry =
-  | { readonly status: "pending" }
-  | { readonly status: "assessing" }
-  | (ReleaseDraftReceipt & { readonly status: "ready"; readonly draft: string })
-  | (ReleaseDraftReceipt & { readonly status: "staged" });
+export type ReleaseProgressEntry = DraftProgressEntry<ReleaseDraftReceipt>;
 
 export type ReleaseProgressSelection = ReleaseSelection & { readonly number: number };
 
@@ -132,9 +133,8 @@ function parseProgress(text: string | undefined, plan: ReleaseProgressPlan) {
   )
     throw new CliUsageError("Release progress contains an invalid provider fingerprint.");
   const entries = (document.entries as unknown[]).map(parseEntry);
-  const remaining = entries.findIndex(({ status }) => status !== "staged");
   if (
-    (remaining !== -1 && entries.slice(remaining + 1).some(({ status }) => status !== "pending")) ||
+    !isDraftProgressOrdered(entries) ||
     (providerFingerprint === null && entries.some(({ status }) => status === "assessing"))
   )
     throw new CliUsageError(
@@ -144,22 +144,10 @@ function parseProgress(text: string | undefined, plan: ReleaseProgressPlan) {
 }
 
 function parseEntry(value: unknown): ReleaseProgressEntry {
-  if (isRecord(value)) {
-    const { status, accountId, filename, sha256, draft } = value;
-    if (status === "pending" || status === "assessing") return { status };
-    if (
-      typeof filename === "string" &&
-      /^[A-Za-z0-9._-]+\.json$/.test(filename) &&
-      typeof sha256 === "string" &&
-      SHA256_PATTERN.test(sha256) &&
-      typeof accountId === "string" &&
-      accountId.length > 0
-    ) {
-      if (status === "staged") return { status, filename, sha256, accountId };
-      if (status === "ready" && typeof draft === "string")
-        return { status, filename, sha256, accountId, draft };
-    }
-  }
+  const entry = parseDraftProgressEntry(value, (receipt, { accountId }) =>
+    typeof accountId === "string" && accountId.length > 0 ? { ...receipt, accountId } : undefined,
+  );
+  if (entry) return entry;
   throw new CliUsageError("Release progress contains an invalid selection state.");
 }
 
@@ -169,8 +157,4 @@ async function saveProgress(write: () => Promise<void>) {
   } catch (error) {
     throw new ReleaseProgressWriteError("Could not save release progress.", { cause: error });
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

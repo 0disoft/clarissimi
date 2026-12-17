@@ -252,6 +252,26 @@ the original part and `--from-plan` with its paired plan. This planning form doe
 options. GitHub collection, inventory observation, and staging use the same rules as scope-based
 planning.
 
+`release-plan --confirmed <confirmed.json> ... --all-batches --work-dir <new-directory>`
+runs the same ordered batches of up to 25 PRs, with a separate lookup checkpoint per batch.
+It accepts `--resume` for an existing directory and excludes `--batch`, `--plan-progress`,
+`--out-dir` and staging flags. Keep the directory, inputs, their order and checkouts stable.
+Each attempt writes a separate directory. The atomic `work.json` update selects the current
+generation after its index and scoped plans are saved. Interrupted or superseded generations
+may remain on disk. Follow the reported index paths. Resume verifies artifact digests before
+any GitHub lookup, skips complete generations and retries incomplete batches using checkpoints.
+When a batch fails, fix the reported problem and resume. If a writer dies while saving, verify
+the owner of a remaining sibling lock before removing it. Changed confirmations or modified
+plan files require a new work directory. Work receipts detect drift in trusted local files.
+
+`release-status --work-dir <directory>` reads the confirmations, batch results, checkpoints,
+ledger and inbox offline. It counts repository/PR/account entries in saved indexes, including
+partial results. Lookups interrupted before index publication appear only in checkpoint counts.
+Optional `--review <path>` checks the saved review hashes and matching checkout and PRs.
+Optional `--handoff <path> [--handoff-sha256 <digest>]` verifies the handoff and compares the
+report digest against a fresh local aggregate. Status never stages, approves or publishes.
+Draft staging still performs live eligibility checks.
+
 `release-plan --scope <path> --select <token> [--select <token> ...]` accepts up to 25 unrecorded
 items from one checkout per invocation. It rechecks only selected PRs and validates every token
 before staging. A token binds the checkout and source to the account. Reviewer and reporter tokens

@@ -153,6 +153,17 @@ export async function runReviewDrafts(args: ParsedArgs, io: CliIo): Promise<CliE
   }
 }
 
+export async function inspectSavedReview(reviewPath: string, cwd: string) {
+  const manifest = parseManifest(await readBoundedJson(reviewPath, MAX_MANIFEST_BYTES));
+  const draftsDir = await canonicalFilePath(resolveFromCwd(cwd, manifest.draftsDir));
+  for (const entry of manifest.entries) {
+    assertReviewedHash(entry.assessment, entry.contentSha256);
+    const current = await readInboxDraft(draftsDir, entry.filename);
+    assertReviewedHash(current, entry.contentSha256);
+  }
+  return { draftsDir, entries: manifest.entries };
+}
+
 export async function runRenderReview(args: ParsedArgs, io: CliIo): Promise<CliExitCode> {
   if (args.positionals.length > 0)
     throw new CliUsageError("render-review does not accept positional arguments.");

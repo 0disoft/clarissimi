@@ -307,6 +307,144 @@ test("confirmed candidate planning deduplicates bounded lookups and saves stagea
   await assert.rejects(readdir(join(cwd, "misuse")), { code: "ENOENT" });
 });
 
+test("managed planning resumes interrupted batches, verifies plans and observes local changes offline", async (t) => {
+  const cwd = await workspace(t);
+  const prs = Array.from({ length: 27 }, (_, i) => i + 1);
+  const manifest = await confirm(cwd, "scope", "sample/core", "checkouts/core", prs);
+  const ledger = join(cwd, "checkouts/core/.clarissimi/contributions.jsonl");
+  await writeFile(ledger, "");
+  const args = ["release-plan", "--confirmed", manifest, "--all-batches", "--work-dir", "work"];
+  const status = ["release-status", "--work-dir", "work"];
+  const seen = [];
+  const first = await run(cwd, args, async (input) => {
+    if (new URL(input).pathname.endsWith("/pulls/27")) return new Response(null, { status: 403 });
+    return checkpointGitHub(input, { seen });
+  });
+  assert.equal(first.code, 4, JSON.stringify(first.value));
+  assert.equal(first.value.completedBatches, 1);
+  assert.equal(first.value.nextBatch, 2);
+  assert.deepEqual(seen, prs.slice(0, -1));
+  const partial = await run(cwd, status);
+  assert.equal(partial.value.nextAction, "resume_planning");
+  assert.equal(partial.value.batches[1].checkpointed, 1);
+  assert.equal((await run(cwd, args)).code, 1);
+  seen.length = 0;
+  const resumed = await run(cwd, [...args, "--resume"], (input) =>
+    checkpointGitHub(input, { seen }),
+  );
+  assert.equal(resumed.code, 0, JSON.stringify(resumed.value));
+  assert.deepEqual(seen, [27]);
+  assert.equal(resumed.value.completedBatches, 2);
+  assert.equal(resumed.value.batches[0].indexPath, first.value.batches[0].indexPath);
+  assert.deepEqual(
+    resumed.value.batches.map((b) => b.reused),
+    [true, false],
+  );
+  const again = await run(cwd, [...args, "--resume"]);
+  assert.equal(again.code, 0);
+  assert.ok(again.value.batches.every((b) => b.reused));
+  const before = await run(cwd, status);
+  assert.equal(before.value.counts.unrecorded, 108);
+  const handoff = await run(cwd, [
+    "release-notes-aggregate",
+    "--confirmed",
+    manifest,
+    "--out-dir",
+    "handoff",
+    "--handoff",
+  ]);
+  const check = [...status, "--handoff", handoff.value.handoffPath];
+  assert.equal((await run(cwd, check)).value.handoff, "verified");
+  await writeFile(ledger, JSON.stringify(record(1, "22", "sample/core")));
+  const changed = await run(cwd, check);
+  assert.equal(changed.value.counts.recorded, 1);
+  assert.equal(changed.value.changes.length, 1);
+  assert.equal(changed.value.handoff, "stale");
+  const index = JSON.parse(await readFile(resumed.value.batches[1].indexPath, "utf8"));
+  const part = index.parts[0];
+  const staged = await run(
+    cwd,
+    [
+      "release-plan",
+      "--scope",
+      part.scopePath,
+      "--from-plan",
+      part.planPath,
+      "--repo",
+      "sample/core",
+      "--candidate",
+      "27:22",
+    ],
+    checkpointGitHub,
+  );
+  assert.equal(staged.code, 0, JSON.stringify(staged.value));
+  assert.equal((await run(cwd, status)).value.counts.pending_review, 1);
+  const review = await run(cwd, [
+    "review-drafts",
+    "--drafts-dir",
+    "checkouts/core/.clarissimi/drafts",
+    "--review",
+    "review.json",
+  ]);
+  assert.equal(review.code, 0);
+  const reviewed = await run(cwd, [...status, "--review", "review.json"]);
+  assert.deepEqual(reviewed.value.review, { status: "verified", drafts: 1 });
+  const text = await readFile(part.planPath, "utf8");
+  await writeFile(part.planPath, text + " ");
+  assert.equal((await run(cwd, [...args, "--resume"])).code, 1);
+  assert.equal((await run(cwd, status)).code, 1);
+  await writeFile(part.planPath, text);
+  await writeFile(manifest, (await readFile(manifest, "utf8")) + " ");
+  assert.equal((await run(cwd, [...args, "--resume"])).code, 1);
+  assert.equal((await run(cwd, status)).code, 1);
+});
+
+test("a killed managed batch can be inspected and resumed from its last complete lookup", async (t) => {
+  const cwd = await workspace(t);
+  const manifest = await confirm(cwd, "scope", "sample/core", "checkouts/core", [1, 2, 3]);
+  await writeFile(join(cwd, "checkouts/core/.clarissimi/contributions.jsonl"), "");
+  const args = ["release-plan", "--confirmed", manifest, "--all-batches", "--work-dir", "work"];
+  await interruptBatch(cwd, args);
+  const status = await run(cwd, ["release-status", "--work-dir", "work"]);
+  assert.equal(status.code, 0);
+  assert.equal(status.value.batches[0].checkpointed, 1);
+  assert.equal(status.value.completedBatches, 0);
+  const seen = [];
+  const resumed = await run(cwd, status.value.resumeArgs, (input) =>
+    checkpointGitHub(input, { seen }),
+  );
+  assert.equal(resumed.code, 0, JSON.stringify(resumed.value));
+  assert.deepEqual(seen, [2, 3]);
+  const path = join(cwd, "work/work.json");
+  const work = JSON.parse(await readFile(path, "utf8"));
+  work.batches[0].complete = false;
+  await writeFile(path, JSON.stringify(work));
+  assert.equal((await run(cwd, [...args, "--resume"])).code, 1);
+});
+
+test("all-batch flags reject conflicting outputs before lookups", async (t) => {
+  const cwd = await workspace(t);
+  const base = [
+    "release-plan",
+    "--confirmed",
+    "missing.json",
+    "--all-batches",
+    "--work-dir",
+    "work",
+  ];
+  for (const extra of [
+    ["--batch", "1"],
+    ["--out-dir", "out"],
+    ["--plan-progress", "file"],
+    ["--select", "token"],
+  ]) {
+    assert.equal((await run(cwd, [...base, ...extra])).code, 1);
+  }
+  assert.equal((await run(cwd, ["release-plan", "--work-dir", "work", "--all-batches"])).code, 1);
+  assert.equal((await run(cwd, ["release-status", "--work-dir", "work"])).code, 1);
+  assert.deepEqual(await readdir(cwd), ["checkouts"]);
+});
+
 test("confirmed batch resumes after forced termination and reprojects current local recognition", async (t) => {
   const cwd = await workspace(t);
   const repo = "sample/core";

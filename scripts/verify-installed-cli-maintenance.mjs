@@ -420,6 +420,18 @@ async function verifyInstalledScopeConfirmation({
       .update(await readFile(aggregate.handoffPath))
       .digest("hex"),
   ];
+  const work = join(cwd, "managed-work");
+  const all = ["--confirmed", confirmed.confirmationPath, "--all-batches", "--work-dir", work];
+  const managed = await invoke("release-plan", all, 0, ["--import", fixture]);
+  assert.equal(managed.completedBatches, 1);
+  const reused = await invoke("release-plan", [...all, "--resume"], 0, [
+    "--import",
+    "data:text/javascript,globalThis.fetch=()=>{throw Error('Unexpected network')}",
+  ]);
+  assert.equal(reused.batches[0].reused, true);
+  const status = await invoke("release-status", ["--work-dir", work, ...handoffFlags]);
+  assert.equal(status.handoff, "verified");
+  assert.equal(status.nextBatch, null);
   const checked = await invoke("release-handoff-verify", handoffFlags);
   assert.equal(checked.verification.currentCoverage, "complete");
   const draft = join(cwd, "release-draft.md");

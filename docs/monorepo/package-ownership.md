@@ -106,6 +106,10 @@ the applicable checks and translate their results into diagnostics and exit code
 The CLI validates both saved and direct selections before passing one repository and its
 ordered targets to the staging executor. Only that executor coordinates draft writes and resume.
 
+The CLI manages local release work directories, batch receipts, and read-only release status.
+Schemas validates persisted work metadata. Confirmed single and all-batch planning share
+the same scope loader, lookup checkpoints, candidate projection, and scoped plan writer.
+
 ADR 0068 places release scope, inventory, planning, and staging in the CLI. The release flow reuses
 GitHub candidate discovery. Renderers provide the existing ledger key lookup and release notes
 projection over approved records.

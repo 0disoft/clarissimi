@@ -218,3 +218,12 @@ collection. Renderers own ledger identity lookup and public release notes render
 plan documents are versioned independently of the existing ledger, review, Action, and CLI
 contracts. A discarded plan or notes file can be regenerated from the same scope and current
 inputs. Existing approval and import commands still control publication.
+
+## Managed planning work directories
+
+Opt-in all-batch planning binds a new work directory to the ordered confirmation manifests,
+checkout roots and selected PRs. The CLI runs the existing bounded batches sequentially.
+It publishes a receipt after the batch index and scoped plans, and reuses completed batches
+only after verifying the saved artifacts. Incomplete batches reuse complete lookup checkpoints.
+Work metadata is local and never grants approval. Offline status observes the current ledger
+and draft inbox and can verify a review or handoff. Approval and publication stay explicit.

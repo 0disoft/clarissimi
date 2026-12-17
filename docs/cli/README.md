@@ -170,6 +170,21 @@ Resume retries missing, partial, and unavailable lookups and rereads the local l
 Staging always rechecks live GitHub evidence. For a fresh candidate plan, omit the checkpoint
 or choose a new file.
 
+To plan all batches in order, choose a new local work directory. Run the last command after
+an interruption or incomplete lookup. Repeat the same confirmation arguments in the same order.
+
+```sh
+clarissimi release-plan --confirmed confirmed/confirmed.json --all-batches --work-dir .release
+clarissimi release-status --work-dir .release
+clarissimi release-plan --confirmed confirmed/confirmed.json --all-batches --work-dir .release --resume
+```
+
+Each batch index lists the scope and plan paths to use for staging. Keep the directory local
+because it contains candidate metadata and absolute paths. Status checks current drafts and
+approved records offline. Add `--review review.json` to compare a pending review with its drafts
+or `--handoff release-report/handoff.json` to detect a report that has fallen behind the ledger.
+Use a fresh work directory to refresh completed GitHub lookups.
+
 Combine split scopes or multiple checkouts by repeating `--confirmed`:
 
 ```sh

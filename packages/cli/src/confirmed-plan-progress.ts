@@ -23,8 +23,25 @@ import { assertRegularFile, parseProgressJson, readRegularFile } from "./progres
 import type { CandidatePlanCheckpoint } from "./release-planning.js";
 import { isWithinDirectory, releaseOutputPath } from "./release-scope.js";
 
-const MAX_PROGRESS_BYTES = 8 * 1024 * 1024;
+export const MAX_PROGRESS_BYTES = 8 * 1024 * 1024;
 type ConfirmedSelection = Awaited<ReturnType<typeof readConfirmedSelection>>;
+
+export function confirmedBatchFingerprint(
+  scope: ConfirmedSelection,
+  batch: number,
+  selected: ReadonlyMap<string, readonly number[]>,
+) {
+  return canonicalJsonSha256({
+    manifests: scope.manifests.map(({ path, sha256 }) => ({ path: pathKey(path), sha256 })),
+    repositories: scope.repositories.map(({ root, repository, pullRequests }) => ({
+      repository,
+      root: pathKey(root),
+      pullRequests,
+    })),
+    batch,
+    selected: [...selected],
+  });
+}
 
 export async function openConfirmedPlanProgress(
   io: CliIo,
@@ -36,16 +53,7 @@ export async function openConfirmedPlanProgress(
   resume: boolean,
 ): Promise<CandidatePlanCheckpoint> {
   const path = await resolveProgressPath(io, file, directory, scope);
-  const fingerprint = canonicalJsonSha256({
-    manifests: scope.manifests.map(({ path, sha256 }) => ({ path: pathKey(path), sha256 })),
-    repositories: scope.repositories.map(({ root, repository, pullRequests }) => ({
-      repository,
-      root: pathKey(root),
-      pullRequests,
-    })),
-    batch,
-    selected: [...selected],
-  });
+  const fingerprint = confirmedBatchFingerprint(scope, batch, selected);
   const document = (completed: readonly CompletedReleasePlanLookup[]) => ({
     schemaVersion: CONFIRMED_PLAN_PROGRESS_SCHEMA,
     fingerprint,

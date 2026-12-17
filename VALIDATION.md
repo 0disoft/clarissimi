@@ -1,5 +1,22 @@
 # Validation
 
+## 2026-12-18 v1.22.0 managed planning and offline release status
+
+A 27-PR fixture stopped on PR 27. Resume reused the first batch and the saved lookup for
+PR 26, queried only PR 27 and then reused both batches offline. A forced stop during PR 2
+left one checkpointed lookup. The arguments reported by release-status resumed PRs 2 and 3.
+Checks rejected modified scope inputs, plan artifacts, completion flags and conflicting options.
+Local ledger changes marked the previous handoff stale. A staged candidate appeared in the
+pending count and its saved review verified against the inbox. Single-batch and staging
+progress tests continued to pass.
+
+Windows check passed 1,221 tests with four POSIX-only skips. Ubuntu WSL check passed 1,222
+tests with one skip for missing pwsh. Both systems passed installed CLI verification.
+The final Windows targeted run passed 31 tests including resume arguments, existing single
+batches, handoffs, staging and completion. Lint, format, docs, smoke, migration, Action bundle
+freshness and WSL release readiness passed. GitHub calls used fixtures. Hosted workflows,
+live providers, macOS and publication were outside this local change.
+
 ## 2026-12-18 v1.21.0 release policy and staging boundaries
 
 Windows check passed 1,218 tests with four POSIX permissions cases skipped. Ubuntu WSL

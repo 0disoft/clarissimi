@@ -60,27 +60,8 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
     const { confirmations, repositories } = await readConfirmedSelection(io, inputs);
     const directory = await resolveNewReleaseOutputDirectory(io, out, repositories);
 
-    const sources = [];
-    const snapshots = [];
-    for (const { root, repository, pullRequests } of repositories) {
-      const { ledgerStatus, records } = await observeLedger(root, repository, pullRequests);
-      sources.push({ repository, pullRequests, records });
-      snapshots.push(buildReleaseReportRepository(repository, pullRequests, ledgerStatus, records));
-    }
-    const notes = buildScopedReleaseNotesFromRecords(sources);
-    const unavailable = snapshots.filter(({ ledgerStatus }) => ledgerStatus !== "valid");
-    const partialConfirmations = confirmations.filter(({ status }) => status === "partial");
-    const status = aggregateReleaseStatus(snapshots, confirmations);
-    const report = renderPrettyJson({
-      schemaVersion: RELEASE_REPORT_SCHEMA,
-      status,
-      confirmations,
-      repositories: snapshots,
-      acknowledgments: notes.groups,
-    });
-    if (Buffer.byteLength(report) > MAX_RELEASE_REPORT_BYTES)
-      throw new CliUsageError("Aggregate report exceeds 32 MiB. Select fewer confirmed scopes.");
-
+    const { report, notes, snapshots, unavailable, partialConfirmations, status } =
+      await buildCurrentReleaseReport({ confirmations, repositories });
     const coverage = [
       `Coverage: **${status}**.`,
       ...partialConfirmations.map(
@@ -150,6 +131,40 @@ export async function runReleaseNotesAggregate(args: ParsedArgs, io: CliIo): Pro
   } catch (error) {
     return writeReleaseHandoffFailure(io, args, COMMAND, error);
   }
+}
+
+export async function currentReleaseReportText(
+  scope: Awaited<ReturnType<typeof readConfirmedSelection>>,
+) {
+  return (await buildCurrentReleaseReport(scope)).report;
+}
+
+async function buildCurrentReleaseReport({
+  confirmations,
+  repositories,
+}: Pick<Awaited<ReturnType<typeof readConfirmedSelection>>, "confirmations" | "repositories">) {
+  const sources = [];
+  const snapshots = [];
+  for (const { root, repository, pullRequests } of repositories) {
+    const { ledgerStatus, records } = await observeLedger(root, repository, pullRequests);
+    sources.push({ repository, pullRequests, records });
+    snapshots.push(buildReleaseReportRepository(repository, pullRequests, ledgerStatus, records));
+  }
+  const notes = buildScopedReleaseNotesFromRecords(sources);
+  const unavailable = snapshots.filter(({ ledgerStatus }) => ledgerStatus !== "valid");
+  const partialConfirmations = confirmations.filter(({ status }) => status === "partial");
+  const status = aggregateReleaseStatus(snapshots, confirmations);
+  const report = renderPrettyJson({
+    schemaVersion: RELEASE_REPORT_SCHEMA,
+    status,
+    confirmations,
+    repositories: snapshots,
+    acknowledgments: notes.groups,
+  });
+  if (Buffer.byteLength(report) > MAX_RELEASE_REPORT_BYTES)
+    throw new CliUsageError("Aggregate report exceeds 32 MiB. Select fewer confirmed scopes.");
+
+  return { report, notes, snapshots, unavailable, partialConfirmations, status };
 }
 
 async function observeLedger(

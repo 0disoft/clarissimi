@@ -96,7 +96,7 @@ export async function requireNewDirectory(path: string) {
 export async function resolveNewReleaseOutputDirectory(
   io: CliIo,
   out: string,
-  repositories: readonly ReleaseRepository[],
+  repositories: readonly Pick<ReleaseRepository, "root">[],
 ) {
   const directory = await releaseOutputPath(out, io, { repositories });
   const roots = [...repositories.map(({ root }) => root), await canonicalFilePath(io.cwd)];

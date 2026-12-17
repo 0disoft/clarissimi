@@ -466,7 +466,7 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
     description:
       "Check recognition for selected PRs across local repositories or stage selected drafts.",
     usage:
-      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...] [--progress <path> [--resume [--retry-provider]]] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>] [--plan-progress <path> [--resume]] [--json]",
+      "clarissimi release-plan --scope <path> [--out <plan.json> | --select <token> ... | --from-plan <plan.json> --repo <owner/name> --candidate <pr:account-id> ...] [--progress <path> [--resume [--retry-provider]]] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --out-dir <new-directory> [--batch <number>] [--plan-progress <path> [--resume]] [--json]\n  clarissimi release-plan --confirmed <confirmed.json> ... --all-batches --work-dir <directory> [--resume] [--json]",
     flags: [
       {
         name: "scope",
@@ -482,6 +482,15 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
       {
         name: "out-dir",
         description: "Save the confirmed plan index and scoped v1 plans to a new directory.",
+        valueLabel: "directory",
+      },
+      {
+        name: "all-batches",
+        description: "Plan every confirmed batch sequentially and save checkpoints.",
+      },
+      {
+        name: "work-dir",
+        description: "Store all confirmed batches and progress.",
         valueLabel: "directory",
       },
       {
@@ -523,6 +532,32 @@ export const CLI_COMMAND_SPECS: readonly CliCommandSpec[] = [
         description: "Resume the saved draft staging or confirmed batch progress.",
       },
       { name: "retry-provider", description: "Allow retry after an unknown provider result." },
+      JSON_FLAG,
+      HELP_FLAG,
+    ],
+  },
+  {
+    name: "release-status",
+    description: "Inspect saved release work and current local recognition without network access.",
+    usage:
+      "clarissimi release-status --work-dir <directory> [--review <path>] [--handoff <handoff.json> [--handoff-sha256 <digest>]] [--json]",
+    flags: [
+      {
+        name: "work-dir",
+        description: "Inspect an all-batch planning directory.",
+        valueLabel: "directory",
+      },
+      {
+        name: "review",
+        description: "Check a saved review against the current inbox.",
+        valueLabel: "path",
+      },
+      {
+        name: "handoff",
+        description: "Check a release handoff against this selection.",
+        valueLabel: "handoff.json",
+      },
+      { name: "handoff-sha256", description: "Pin the handoff bytes.", valueLabel: "digest" },
       JSON_FLAG,
       HELP_FLAG,
     ],

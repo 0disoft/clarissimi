@@ -100,6 +100,18 @@ Invalid manifests, batch numbers, or output directory choices exit `1`. Output I
 With `--plan-progress`, the batch output keeps the same fields. Invalid or mismatched
 checkpoints exit `1`. Checkpoint write and lock failures exit `7`.
 
+Managed planning emits `clarissimi.release-plan-batches/v1` with `workDir`, `batchCount`,
+`completedBatches`, `totalPullRequests`, `nextBatch` and per-batch index paths and reuse flags.
+A partial lookup can return success with an incomplete batch. Unavailable PRs and inventory
+errors retain the single-batch exit codes. The local `clarissimi.release-work/v1` manifest
+is limited to 1 MiB, each managed plan or index to 32 MiB and each checkpoint to 8 MiB.
+
+`release-status --json` emits `clarissimi.release-status/v1` with checkpoint counts, inventory
+states, recognition counts, changes since planning, partial confirmations, review and handoff
+findings, `nextAction` and `resumeArgs` (an argument array or null). A successful inspection
+exits 0 even if work remains or the handoff is stale. Invalid inputs or changed batch artifacts
+exit 1. Handoff policy failures retain their verification exit codes. File I/O failures exit 7.
+
 Successful release staging with `--progress` adds `progressFile` and `reusedDraftPaths` to the
 receipt. `stagedDraftPaths` includes all verified drafts in the invocation. A missing or
 changed completed draft, progress mismatch, or unknown provider result without explicit retry

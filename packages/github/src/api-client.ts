@@ -1,3 +1,10 @@
+import {
+  DEFAULT_GITHUB_REQUEST_TIMEOUT_MS,
+  DEFAULT_GITHUB_MAX_RESPONSE_BYTES,
+  GitHubRequestTimeoutError,
+  readBoundedGitHubResponseText,
+  withGitHubTimeout,
+} from "./http.js";
 import type {
   LiveGitHubActor,
   LiveGitHubClient,
@@ -22,8 +29,6 @@ import {
 const DEFAULT_GITHUB_API_URL = "https://api.github.com";
 const DEFAULT_PAGE_SIZE = 100;
 const MAX_LIST_PAGES = 10;
-const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
-const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 export type GitHubApiClientErrorCode =
   | "invalid_options"
@@ -62,11 +67,11 @@ function createReadTransport(options: GitHubApiClientOptions) {
   const apiUrl = normalizeApiUrl(options.apiUrl);
   const fetchImpl = options.fetch ?? fetch;
   const timeoutMs = positiveIntegerOption(
-    options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+    options.timeoutMs ?? DEFAULT_GITHUB_REQUEST_TIMEOUT_MS,
     "timeoutMs",
   );
   const maxResponseBytes = positiveIntegerOption(
-    options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
+    options.maxResponseBytes ?? DEFAULT_GITHUB_MAX_RESPONSE_BYTES,
     "maxResponseBytes",
   );
   let retriesRemaining = options.transientReadRetries ?? 0;
@@ -373,7 +378,7 @@ async function requestJson(
 
   let failedResponse: Response | undefined;
   try {
-    return await withTimeout(timeoutMs, async (signal) => {
+    return await withGitHubTimeout(timeoutMs, async (signal) => {
       const response = await fetchImpl(url, {
         method: "GET",
         headers,
@@ -381,7 +386,11 @@ async function requestJson(
       });
       // Keep HTTP retry semantics if the error body disconnects or times out.
       if (!response.ok) failedResponse = response;
-      const text = await readBoundedResponseText(response, maxResponseBytes);
+      const text = await readBoundedGitHubResponseText(
+        response,
+        maxResponseBytes,
+        responseTooLargeError,
+      );
       const body = parseOptionalJson(text);
       if (response.ok) {
         return body;
@@ -394,7 +403,7 @@ async function requestJson(
       throw error;
     }
     if (failedResponse !== undefined) throw mapGitHubApiError(failedResponse, undefined);
-    if (error instanceof RequestTimeoutError) {
+    if (error instanceof GitHubRequestTimeoutError) {
       throw new GitHubApiClientError("timeout", "GitHub API request timed out.");
     }
     throw new GitHubApiClientError("network_error", "GitHub API request failed before a response.");
@@ -601,77 +610,12 @@ function mapGitHubApiError(response: Response, body: unknown): GitHubApiClientEr
   );
 }
 
-async function readBoundedResponseText(response: Response, maxBytes: number): Promise<string> {
-  const contentLength = response.headers?.get?.("content-length");
-  if (contentLength !== null && contentLength !== undefined) {
-    const declaredBytes = Number(contentLength);
-    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-      void response.body?.cancel().catch(() => {});
-      throw new GitHubApiClientError(
-        "response_too_large",
-        `GitHub API response exceeded ${maxBytes} bytes.`,
-      );
-    }
-  }
-
-  if (response.body === null || response.body === undefined) {
-    const text = await response.text();
-    if (new TextEncoder().encode(text).byteLength > maxBytes) {
-      throw new GitHubApiClientError(
-        "response_too_large",
-        `GitHub API response exceeded ${maxBytes} bytes.`,
-      );
-    }
-    return text;
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        return text + decoder.decode();
-      }
-      bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        void reader.cancel().catch(() => {});
-        throw new GitHubApiClientError(
-          "response_too_large",
-          `GitHub API response exceeded ${maxBytes} bytes.`,
-        );
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
+function responseTooLargeError(maxBytes: number): GitHubApiClientError {
+  return new GitHubApiClientError(
+    "response_too_large",
+    `GitHub API response exceeded ${maxBytes} bytes.`,
+  );
 }
-
-async function withTimeout<T>(
-  timeoutMs: number,
-  task: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new RequestTimeoutError());
-    }, timeoutMs);
-  });
-  try {
-    return await Promise.race([task(controller.signal), timeout]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
-}
-
-class RequestTimeoutError extends Error {}
 
 function positiveIntegerOption(value: number, name: string): number {
   if (!Number.isInteger(value) || value <= 0) {

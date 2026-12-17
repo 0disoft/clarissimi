@@ -11,3 +11,10 @@ export {
   type GitHubReleaseClient,
   type ReleaseRangeReadFailure,
 } from "./release-range.js";
+export {
+  DEFAULT_GITHUB_REQUEST_TIMEOUT_MS,
+  DEFAULT_GITHUB_MAX_RESPONSE_BYTES,
+  GitHubRequestTimeoutError,
+  readBoundedGitHubResponseText,
+  withGitHubTimeout,
+} from "./http.js";

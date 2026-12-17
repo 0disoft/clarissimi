@@ -748,6 +748,68 @@ function runGit3(repositoryDir, args) {
   });
 }
 
+// packages/github/dist/http.js
+var DEFAULT_GITHUB_REQUEST_TIMEOUT_MS = 3e4;
+var DEFAULT_GITHUB_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+async function readBoundedGitHubResponseText(response, maxBytes, responseTooLargeError3) {
+  const contentLength = response.headers?.get?.("content-length");
+  if (contentLength !== null && contentLength !== void 0) {
+    const declaredBytes = Number(contentLength);
+    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+      void response.body?.cancel().catch(() => {
+      });
+      throw responseTooLargeError3(maxBytes);
+    }
+  }
+  if (response.body === null || response.body === void 0) {
+    const text2 = await response.text();
+    if (new TextEncoder().encode(text2).byteLength > maxBytes) {
+      throw responseTooLargeError3(maxBytes);
+    }
+    return text2;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        return text + decoder.decode();
+      }
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        void reader.cancel().catch(() => {
+        });
+        throw responseTooLargeError3(maxBytes);
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+async function withGitHubTimeout(timeoutMs, task) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new GitHubRequestTimeoutError());
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([task(controller.signal), timeout]);
+  } finally {
+    if (timer !== void 0) {
+      clearTimeout(timer);
+    }
+  }
+}
+var GitHubRequestTimeoutError = class extends Error {
+};
+
 // packages/schemas/dist/types.js
 var ASSESSMENT_SCHEMA_VERSION = "clarissimi.assessment/v1";
 var REVIEW_DECISION_SCHEMA_VERSION = "clarissimi.review-decision/v1";
@@ -1486,8 +1548,6 @@ var RANGE_REQUEST_LIMIT = 2 * (1 + MAX_TAG_OBJECTS) + MAX_RELEASE_RANGE_PAGES + 
 var DEFAULT_GITHUB_API_URL = "https://api.github.com";
 var DEFAULT_PAGE_SIZE = 100;
 var MAX_LIST_PAGES = 10;
-var DEFAULT_REQUEST_TIMEOUT_MS = 3e4;
-var DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 var GitHubApiClientError = class extends Error {
   code;
   retryable;
@@ -1501,8 +1561,8 @@ var GitHubApiClientError = class extends Error {
 function createReadTransport(options) {
   const apiUrl = normalizeApiUrl(options.apiUrl);
   const fetchImpl = options.fetch ?? fetch;
-  const timeoutMs = positiveIntegerOption(options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS, "timeoutMs");
-  const maxResponseBytes = positiveIntegerOption(options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES, "maxResponseBytes");
+  const timeoutMs = positiveIntegerOption(options.timeoutMs ?? DEFAULT_GITHUB_REQUEST_TIMEOUT_MS, "timeoutMs");
+  const maxResponseBytes = positiveIntegerOption(options.maxResponseBytes ?? DEFAULT_GITHUB_MAX_RESPONSE_BYTES, "maxResponseBytes");
   let retriesRemaining = options.transientReadRetries ?? 0;
   if (!Number.isInteger(retriesRemaining) || retriesRemaining < 0 || retriesRemaining > 3) {
     throw new GitHubApiClientError("invalid_options", "Transient read retries must be between 0 and 3.");
@@ -1582,7 +1642,7 @@ async function requestJson(fetchImpl, token, url, timeoutMs, maxResponseBytes) {
   }
   let failedResponse;
   try {
-    return await withTimeout(timeoutMs, async (signal) => {
+    return await withGitHubTimeout(timeoutMs, async (signal) => {
       const response = await fetchImpl(url, {
         method: "GET",
         headers,
@@ -1590,7 +1650,7 @@ async function requestJson(fetchImpl, token, url, timeoutMs, maxResponseBytes) {
       });
       if (!response.ok)
         failedResponse = response;
-      const text = await readBoundedResponseText(response, maxResponseBytes);
+      const text = await readBoundedGitHubResponseText(response, maxResponseBytes, responseTooLargeError);
       const body = parseOptionalJson(text);
       if (response.ok) {
         return body;
@@ -1603,7 +1663,7 @@ async function requestJson(fetchImpl, token, url, timeoutMs, maxResponseBytes) {
     }
     if (failedResponse !== void 0)
       throw mapGitHubApiError(failedResponse, void 0);
-    if (error instanceof RequestTimeoutError) {
+    if (error instanceof GitHubRequestTimeoutError) {
       throw new GitHubApiClientError("timeout", "GitHub API request timed out.");
     }
     throw new GitHubApiClientError("network_error", "GitHub API request failed before a response.");
@@ -1739,64 +1799,9 @@ function mapGitHubApiError(response, body) {
   }
   return new GitHubApiClientError("request_failed", `GitHub API request rejected (HTTP ${status}). Check request parameters.`);
 }
-async function readBoundedResponseText(response, maxBytes) {
-  const contentLength = response.headers?.get?.("content-length");
-  if (contentLength !== null && contentLength !== void 0) {
-    const declaredBytes = Number(contentLength);
-    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-      void response.body?.cancel().catch(() => {
-      });
-      throw new GitHubApiClientError("response_too_large", `GitHub API response exceeded ${maxBytes} bytes.`);
-    }
-  }
-  if (response.body === null || response.body === void 0) {
-    const text2 = await response.text();
-    if (new TextEncoder().encode(text2).byteLength > maxBytes) {
-      throw new GitHubApiClientError("response_too_large", `GitHub API response exceeded ${maxBytes} bytes.`);
-    }
-    return text2;
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        return text + decoder.decode();
-      }
-      bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        void reader.cancel().catch(() => {
-        });
-        throw new GitHubApiClientError("response_too_large", `GitHub API response exceeded ${maxBytes} bytes.`);
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
+function responseTooLargeError(maxBytes) {
+  return new GitHubApiClientError("response_too_large", `GitHub API response exceeded ${maxBytes} bytes.`);
 }
-async function withTimeout(timeoutMs, task) {
-  const controller = new AbortController();
-  let timer;
-  const timeout = new Promise((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new RequestTimeoutError());
-    }, timeoutMs);
-  });
-  try {
-    return await Promise.race([task(controller.signal), timeout]);
-  } finally {
-    if (timer !== void 0) {
-      clearTimeout(timer);
-    }
-  }
-}
-var RequestTimeoutError = class extends Error {
-};
 function positiveIntegerOption(value, name) {
   if (!Number.isInteger(value) || value <= 0) {
     throw new GitHubApiClientError("invalid_options", `GitHub API client ${name} must be a positive integer.`);
@@ -3470,8 +3475,6 @@ function truncateLine(value, maxLength) {
 
 // packages/action/dist/github-client.js
 var DEFAULT_GITHUB_API_URL2 = "https://api.github.com";
-var DEFAULT_REQUEST_TIMEOUT_MS2 = 3e4;
-var DEFAULT_MAX_RESPONSE_BYTES2 = 2 * 1024 * 1024;
 var MAX_ATTEMPTS = 3;
 var RETRY_BASE_DELAY_MS = 500;
 var MAX_RETRY_DELAY_MS = 6e4;
@@ -3484,8 +3487,8 @@ function createGitHubPullRequestClient(options) {
   }
   const apiUrl = normalizeApiUrl2(options.apiUrl);
   const fetchImpl = options.fetch ?? fetch;
-  const timeoutMs = positiveIntegerOption2(options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS2, "timeoutMs");
-  const maxResponseBytes = positiveIntegerOption2(options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES2, "maxResponseBytes");
+  const timeoutMs = positiveIntegerOption2(options.timeoutMs ?? DEFAULT_GITHUB_REQUEST_TIMEOUT_MS, "timeoutMs");
+  const maxResponseBytes = positiveIntegerOption2(options.maxResponseBytes ?? DEFAULT_GITHUB_MAX_RESPONSE_BYTES, "maxResponseBytes");
   const sleep = options.sleep ?? defaultSleep;
   const random = randomOption(options.random ?? Math.random);
   const findOpenPullRequest = async (input) => {
@@ -3682,7 +3685,7 @@ async function requestJsonWithRetry(fetchImpl, token, url, init, runtime) {
 async function requestJsonOnce(fetchImpl, token, url, init, timeoutMs, maxResponseBytes) {
   let failedResponse;
   try {
-    return await withTimeout2(timeoutMs, async (signal) => {
+    return await withGitHubTimeout(timeoutMs, async (signal) => {
       const response = await fetchImpl(url, {
         ...init,
         headers: {
@@ -3695,7 +3698,7 @@ async function requestJsonOnce(fetchImpl, token, url, init, timeoutMs, maxRespon
       });
       if (!response.ok)
         failedResponse = response;
-      const text = await readBoundedResponseText2(response, maxResponseBytes);
+      const text = await readBoundedGitHubResponseText(response, maxResponseBytes, responseTooLargeError2);
       const body = parseOptionalJson2(text);
       if (response.ok) {
         return body;
@@ -3708,7 +3711,7 @@ async function requestJsonOnce(fetchImpl, token, url, init, timeoutMs, maxRespon
     }
     if (failedResponse !== void 0)
       throw mapGitHubError(failedResponse, void 0);
-    if (error instanceof RequestTimeoutError2) {
+    if (error instanceof GitHubRequestTimeoutError) {
       throw new ProposalPullRequestClientError("timeout", "GitHub pull request request timed out.", { retryable: true });
     }
     throw new ProposalPullRequestClientError("network_error", "GitHub pull request request failed before a response.", { retryable: true });
@@ -3744,65 +3747,7 @@ function mapGitHubError(response, body) {
   }
   return new ProposalPullRequestClientError("request_failed", `GitHub API request rejected (HTTP ${status}). Check request parameters.`, { status });
 }
-async function readBoundedResponseText2(response, maxBytes) {
-  const contentLength = response.headers?.get?.("content-length");
-  if (contentLength !== null && contentLength !== void 0) {
-    const declaredBytes = Number(contentLength);
-    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-      void response.body?.cancel().catch(() => {
-      });
-      throw responseTooLargeError(maxBytes);
-    }
-  }
-  if (response.body === null || response.body === void 0) {
-    const text2 = await response.text();
-    if (new TextEncoder().encode(text2).byteLength > maxBytes) {
-      throw responseTooLargeError(maxBytes);
-    }
-    return text2;
-  }
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        return text + decoder.decode();
-      }
-      bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        void reader.cancel().catch(() => {
-        });
-        throw responseTooLargeError(maxBytes);
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
-async function withTimeout2(timeoutMs, task) {
-  const controller = new AbortController();
-  let timer;
-  const timeout = new Promise((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new RequestTimeoutError2());
-    }, timeoutMs);
-  });
-  try {
-    return await Promise.race([task(controller.signal), timeout]);
-  } finally {
-    if (timer !== void 0) {
-      clearTimeout(timer);
-    }
-  }
-}
-var RequestTimeoutError2 = class extends Error {
-};
-function responseTooLargeError(maxBytes) {
+function responseTooLargeError2(maxBytes) {
   return new ProposalPullRequestClientError("response_too_large", `GitHub pull request response exceeded ${maxBytes} bytes.`);
 }
 function retryDelay(error, failedAttempt, random) {
@@ -6369,8 +6314,8 @@ var OPENAI_STRUCTURED_OUTPUT_MODEL = /^gpt-4\.1-mini(?:-\d{4}-\d{2}-\d{2})?$/;
 var OPENAI_TERRA_MODEL = /^gpt-6\.1-terra(?:-\d{4}-\d{2}-\d{2})?$/;
 var DEFAULT_TEMPERATURE = 0.2;
 var DEFAULT_MAX_TOKENS = 1200;
-var DEFAULT_REQUEST_TIMEOUT_MS3 = 12e4;
-var DEFAULT_MAX_RESPONSE_BYTES3 = 2 * 1024 * 1024;
+var DEFAULT_REQUEST_TIMEOUT_MS = 12e4;
+var DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 var MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 var THINKING_TYPES = ["disabled"];
 var OpenAiCompatibleProviderError = class extends Error {
@@ -6395,8 +6340,8 @@ function createOpenAiCompatibleContributionDraftProvider(options) {
   const fetchImpl = options.fetch;
   const temperature = finiteNumberOption(options.temperature ?? DEFAULT_TEMPERATURE, "temperature");
   const maxTokens = positiveIntegerOption3(options.maxTokens ?? DEFAULT_MAX_TOKENS, "maxTokens");
-  const timeoutMs = positiveIntegerOption3(options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS3, "timeoutMs");
-  const maxResponseBytes = positiveIntegerOption3(options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES3, "maxResponseBytes");
+  const timeoutMs = positiveIntegerOption3(options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS, "timeoutMs");
+  const maxResponseBytes = positiveIntegerOption3(options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES, "maxResponseBytes");
   const thinking = optionalEnumOption(options.thinking, THINKING_TYPES, "thinking");
   const nativeOpenAi = endpoint.href === DEFAULT_ENDPOINT;
   const nativeTerra = nativeOpenAi && OPENAI_TERRA_MODEL.test(model);
@@ -6465,7 +6410,7 @@ async function requestAssessmentDraft(options) {
   }
   let text;
   try {
-    text = await withTimeout3(options.timeoutMs, async (signal) => {
+    text = await withTimeout(options.timeoutMs, async (signal) => {
       const headers = {
         Accept: "application/json",
         Authorization: `Bearer ${options.token}`,
@@ -6490,7 +6435,7 @@ async function requestAssessmentDraft(options) {
         });
         throw providerTransportError("http_error", `OpenAI-compatible provider request failed with status ${result.status}.`, result.status === 429 || result.status >= 500);
       }
-      return await readBoundedResponseText3(result, options.maxResponseBytes);
+      return await readBoundedResponseText(result, options.maxResponseBytes);
     });
   } catch (error) {
     if (error instanceof OpenAiCompatibleProviderError) {
@@ -6499,7 +6444,7 @@ async function requestAssessmentDraft(options) {
     if (error instanceof ProviderEndpointTrustError) {
       throw new OpenAiCompatibleProviderError("invalid_options", "OpenAI-compatible public endpoint resolved outside the public network trust boundary.");
     }
-    if (error instanceof RequestTimeoutError3) {
+    if (error instanceof RequestTimeoutError) {
       throw providerTransportError("timeout", "OpenAI-compatible provider request timed out.", true);
     }
     throw providerTransportError("network_error", "OpenAI-compatible provider request failed before a response.", true);
@@ -6553,7 +6498,7 @@ function structuredAssessmentResponseFormat() {
     }
   };
 }
-async function readBoundedResponseText3(response, maxBytes) {
+async function readBoundedResponseText(response, maxBytes) {
   const contentLength = response.headers?.get?.("content-length");
   if (contentLength !== null && contentLength !== void 0) {
     const declaredBytes = Number(contentLength);
@@ -6592,13 +6537,13 @@ async function readBoundedResponseText3(response, maxBytes) {
     reader.releaseLock();
   }
 }
-async function withTimeout3(timeoutMs, task) {
+async function withTimeout(timeoutMs, task) {
   const controller = new AbortController();
   let timer;
   const timeout = new Promise((_resolve, reject) => {
     timer = setTimeout(() => {
       controller.abort();
-      reject(new RequestTimeoutError3());
+      reject(new RequestTimeoutError());
     }, timeoutMs);
   });
   try {
@@ -6609,7 +6554,7 @@ async function withTimeout3(timeoutMs, task) {
     }
   }
 }
-var RequestTimeoutError3 = class extends Error {
+var RequestTimeoutError = class extends Error {
 };
 function providerTransportError(code, message, retryable) {
   return new OpenAiCompatibleProviderError(code, message, void 0, retryable);

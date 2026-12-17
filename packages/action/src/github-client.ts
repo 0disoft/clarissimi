@@ -1,4 +1,11 @@
 import {
+  DEFAULT_GITHUB_REQUEST_TIMEOUT_MS,
+  DEFAULT_GITHUB_MAX_RESPONSE_BYTES,
+  GitHubRequestTimeoutError,
+  readBoundedGitHubResponseText,
+  withGitHubTimeout,
+} from "@clarissimi/github";
+import {
   ProposalPullRequestClientError,
   type ProposalPullRequest,
   type ProposalPullRequestClient,
@@ -20,8 +27,6 @@ import type {
 } from "./source-comment.js";
 
 const DEFAULT_GITHUB_API_URL = "https://api.github.com";
-const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
-const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_ATTEMPTS = 3;
 const RETRY_BASE_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 60_000;
@@ -52,11 +57,11 @@ export function createGitHubPullRequestClient(
   const apiUrl = normalizeApiUrl(options.apiUrl);
   const fetchImpl = options.fetch ?? fetch;
   const timeoutMs = positiveIntegerOption(
-    options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+    options.timeoutMs ?? DEFAULT_GITHUB_REQUEST_TIMEOUT_MS,
     "timeoutMs",
   );
   const maxResponseBytes = positiveIntegerOption(
-    options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
+    options.maxResponseBytes ?? DEFAULT_GITHUB_MAX_RESPONSE_BYTES,
     "maxResponseBytes",
   );
   const sleep = options.sleep ?? defaultSleep;
@@ -420,7 +425,7 @@ async function requestJsonOnce(
 ): Promise<unknown> {
   let failedResponse: Response | undefined;
   try {
-    return await withTimeout(timeoutMs, async (signal) => {
+    return await withGitHubTimeout(timeoutMs, async (signal) => {
       const response = await fetchImpl(url, {
         ...init,
         headers: {
@@ -434,7 +439,11 @@ async function requestJsonOnce(
 
       // Keep HTTP retry semantics if the error body disconnects or times out.
       if (!response.ok) failedResponse = response;
-      const text = await readBoundedResponseText(response, maxResponseBytes);
+      const text = await readBoundedGitHubResponseText(
+        response,
+        maxResponseBytes,
+        responseTooLargeError,
+      );
       const body = parseOptionalJson(text);
       if (response.ok) {
         return body;
@@ -447,7 +456,7 @@ async function requestJsonOnce(
       throw error;
     }
     if (failedResponse !== undefined) throw mapGitHubError(failedResponse, undefined);
-    if (error instanceof RequestTimeoutError) {
+    if (error instanceof GitHubRequestTimeoutError) {
       throw new ProposalPullRequestClientError(
         "timeout",
         "GitHub pull request request timed out.",
@@ -525,69 +534,6 @@ function mapGitHubError(response: Response, body: unknown): ProposalPullRequestC
     { status },
   );
 }
-
-async function readBoundedResponseText(response: Response, maxBytes: number): Promise<string> {
-  const contentLength = response.headers?.get?.("content-length");
-  if (contentLength !== null && contentLength !== undefined) {
-    const declaredBytes = Number(contentLength);
-    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-      void response.body?.cancel().catch(() => {});
-      throw responseTooLargeError(maxBytes);
-    }
-  }
-
-  if (response.body === null || response.body === undefined) {
-    const text = await response.text();
-    if (new TextEncoder().encode(text).byteLength > maxBytes) {
-      throw responseTooLargeError(maxBytes);
-    }
-    return text;
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        return text + decoder.decode();
-      }
-      bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        void reader.cancel().catch(() => {});
-        throw responseTooLargeError(maxBytes);
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-async function withTimeout<T>(
-  timeoutMs: number,
-  task: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      reject(new RequestTimeoutError());
-    }, timeoutMs);
-  });
-  try {
-    return await Promise.race([task(controller.signal), timeout]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
-}
-
-class RequestTimeoutError extends Error {}
 
 function responseTooLargeError(maxBytes: number): ProposalPullRequestClientError {
   return new ProposalPullRequestClientError(

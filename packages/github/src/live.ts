@@ -380,7 +380,7 @@ function collectLinkedIssueRefs(
   const refs: string[] = [];
   const seen = new Set<string>();
   const pattern =
-    /(?:^|[\s([:{])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#([1-9][0-9]{0,8})\b|\bhttps:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/([1-9][0-9]{0,8})\/?(?=[#?]|[.,;:*]*(?:$|[\s)>\]]))/gi;
+    /(?:^|[\s([:{])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#([1-9][0-9]{0,8})\b|\bhttps:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/([1-9][0-9]{0,8})\/?(?=[#?]|[,;:]https:\/\/github\.com\/|[.,;:!*]*(?:$|[\s)>\]]))/gi;
   let match: RegExpExecArray | null;
 
   while (refs.length < limit && (match = pattern.exec(value)) !== null) {

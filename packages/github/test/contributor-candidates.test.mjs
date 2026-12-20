@@ -341,3 +341,36 @@ test("only complete issue URLs consume the reporter lookup budget in both collec
   assert.equal(full.collectionCoverage.linkedIssuesOmitted, true);
   assert.equal(candidates.coverage.linkedIssuesOmitted, true);
 });
+
+test("adjacent issue URLs keep the first reporter and signal omitted issues at the limit", async () => {
+  const pr = await client().getPullRequest();
+  const url = "https://github.com/sample/project/issues/";
+  for (const separator of [",", ";", ":", "! "]) {
+    const selected = client({
+      getPullRequest: async () => ({ ...pr, body: url + "7" + separator + url + "9" }),
+      listPullRequestReviews: async () => [],
+      listPullRequestReviewComments: async () => [],
+    });
+    const full = await collect(selected, { linkedIssueLimit: 1 });
+    const candidates = await collectLivePullRequestCandidates({
+      client: selected,
+      repository: "sample/project",
+      pullRequestNumber: 42,
+      linkedIssueLimit: 1,
+    });
+    assert.deepEqual(
+      full.evidence.items.filter((item) => item.kind === "issue").map((item) => item.id),
+      ["#7"],
+    );
+    assert.deepEqual(
+      full.contributorCandidates.map((c) => c.contributor.login),
+      ["reporter"],
+    );
+    assert.deepEqual(
+      candidates.candidates.map((c) => c.contributor.login),
+      ["reporter"],
+    );
+    assert.equal(full.collectionCoverage.linkedIssuesOmitted, true);
+    assert.equal(candidates.coverage.linkedIssuesOmitted, true);
+  }
+});

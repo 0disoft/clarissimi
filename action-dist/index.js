@@ -3077,7 +3077,7 @@ ${pullRequest.body ?? ""}`, repository, limit);
 function collectLinkedIssueRefs(value, repository, limit) {
   const refs = [];
   const seen = /* @__PURE__ */ new Set();
-  const pattern = /(?:^|[\s([:{])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#([1-9][0-9]{0,8})\b|\bhttps:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/([1-9][0-9]{0,8})\/?(?=[#?]|[.,;:*]*(?:$|[\s)>\]]))/gi;
+  const pattern = /(?:^|[\s([:{])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#([1-9][0-9]{0,8})\b|\bhttps:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/([1-9][0-9]{0,8})\/?(?=[#?]|[,;:]https:\/\/github\.com\/|[.,;:!*]*(?:$|[\s)>\]]))/gi;
   let match;
   while (refs.length < limit && (match = pattern.exec(value)) !== null) {
     const qualifiedRepository = match[1] ?? match[3];

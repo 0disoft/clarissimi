@@ -7,9 +7,10 @@ import type { PublicContributionRecord } from "./types.js";
 
 export function selectReleaseReportRecords(
   records: readonly PublicContributionRecord[],
-  repository: string,
+  repositoryName: string,
   pullRequests: readonly number[],
 ) {
+  const repository = repositoryName.toLowerCase();
   const selected = new Set(pullRequests);
   return records.filter(
     ({ source }) =>
@@ -18,11 +19,12 @@ export function selectReleaseReportRecords(
 }
 
 export function buildReleaseReportRepository(
-  repository: string,
+  repositoryName: string,
   pullRequests: readonly number[],
   ledgerStatus: ReleaseReportLedgerStatus,
   selectedRecords: readonly PublicContributionRecord[],
 ): ReleaseReportRepository {
+  const repository = repositoryName.toLowerCase();
   const selection = [...pullRequests].sort((left, right) => left - right);
   const records = selectedRecords.map((record) => ({
     pullRequestNumber: record.source.pullRequestNumber,

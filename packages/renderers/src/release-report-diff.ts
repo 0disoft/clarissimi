@@ -24,7 +24,7 @@ export function compareSavedReleaseReports(
   const selection =
     selectedRepository === undefined
       ? [...names].sort(compareDeterministically)
-      : [selectedRepository];
+      : [selectedRepository.toLowerCase()];
   const repositories = selection.map((repository) => {
     const previous = before.get(repository);
     const next = after.get(repository);
@@ -103,7 +103,7 @@ export function assessCurrentReleaseCoverage(
   return assessCoverageRanges(
     diff.repositories.filter(
       ({ repository, currentLedgerStatus, currentConfirmations }) =>
-        repository === selectedRepository ||
+        repository === selectedRepository?.toLowerCase() ||
         currentLedgerStatus !== null ||
         (currentConfirmations?.length ?? 0) > 0,
     ),

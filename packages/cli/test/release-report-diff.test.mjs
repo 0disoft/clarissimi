@@ -5,12 +5,51 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { buildReleaseReportRepository } from "@clarissimi/renderers";
+import {
+  assessCurrentReleaseCoverage,
+  buildReleaseReportRepository,
+  compareSavedReleaseReports,
+  hasValidReleaseReportScope,
+  selectReleaseReportRecords,
+} from "@clarissimi/renderers";
+import { parseReleaseReportForComparison } from "@clarissimi/schemas";
 import { runCli } from "../dist/index.js";
 
 const baseline = "baseline.json";
 const current = "current.json";
 const command = ["release-report-diff", "--baseline", baseline, "--current", current];
+
+test("mixed-case repository selectors preserve approvals through snapshot parsing and diff", () => {
+  const name = "Sample/Core";
+  const approval = record("sample/CORE", 42, "12", "Thanks", "issue-7");
+  const selected = selectReleaseReportRecords(
+    [
+      approval,
+      record("other/core", 42, "13", "Other", "issue-8"),
+      record(name, 43, "14", "Outside", "issue-9"),
+    ],
+    name,
+    [42],
+  );
+  assert.deepEqual(selected, [approval]);
+  const row = repository(name, [42], "valid", selected);
+  assert.deepEqual(row, repository("sample/core", [42], "valid", [approval]));
+  assert.ok(hasValidReleaseReportScope(row));
+  const before = parseReleaseReportForComparison(snapshot([repository("sample/core", [42])]));
+  const after = parseReleaseReportForComparison(snapshot([row]));
+  assert.ok(before && after);
+  const diff = compareSavedReleaseReports(before, after, name);
+  assert.equal(diff.status, "changed");
+  assert.equal(diff.repositories[0].comparison.approvalChanges[0].added, 1);
+  const removed = compareSavedReleaseReports(
+    after,
+    { repositories: [], confirmations: null },
+    name,
+  );
+  assert.deepEqual(assessCurrentReleaseCoverage(removed, name).repositories, [
+    { repository: "sample/core", status: "unknown", ranges: [] },
+  ]);
+});
 
 test("offline diff separates repository and PR selection changes from approval changes and coverage", async (t) => {
   const cwd = await workspace(t);

@@ -5192,7 +5192,8 @@ function sectionWithNewlines(section, newline) {
 }
 
 // packages/renderers/dist/release-report.js
-function buildReleaseReportRepository(repository, pullRequests, ledgerStatus, selectedRecords) {
+function buildReleaseReportRepository(repositoryName, pullRequests, ledgerStatus, selectedRecords) {
+  const repository = repositoryName.toLowerCase();
   const selection = [...pullRequests].sort((left, right) => left - right);
   const records = selectedRecords.map((record) => ({
     pullRequestNumber: record.source.pullRequestNumber,

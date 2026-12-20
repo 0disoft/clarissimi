@@ -35,12 +35,22 @@ function renderBashCompletion(): string {
     "    return",
     "  fi",
     "",
-    '  case "$command:$prev" in',
+    '  local option="$prev" value="$cur" prefix=""',
+    '  if [[ "$cur" == --*=* ]]; then',
+    '    option="${cur%%=*}"',
+    '    prefix="$option="',
+    '    value="${cur#*=}"',
+    '  elif [[ "$prev" == "=" && "$COMP_CWORD" -ge 3 ]]; then',
+    '    option="${COMP_WORDS[COMP_CWORD-2]}"',
+    '  elif [[ "$cur" == "=" ]]; then',
+    '    value=""',
+    "  fi",
+    '  case "$command:$option" in',
   ];
 
   for (const { command, flag } of enumFlags()) {
     lines.push(
-      `    "${command.name}:--${flag.name}") COMPREPLY=( $(compgen -W "${flag.values?.join(" ") ?? ""}" -- "$cur") ); return ;;`,
+      `    "${command.name}:--${flag.name}") COMPREPLY=( $(compgen -P "$prefix" -W "${flag.values?.join(" ") ?? ""}" -- "$value") ); return ;;`,
     );
   }
 

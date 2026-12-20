@@ -169,17 +169,20 @@ test("global and command help advertise completion without generating a script",
   });
 });
 
+test("Bash completes enum values with separated and assigned flags", async () => {
+  await checkBashCompletions("recognize", [
+    ["--mode st", "stage-draft"],
+    ["--mode = st", "stage-draft"],
+    ["--mode =", "dry-run stage-draft"],
+    ["--mode = ''", "dry-run stage-draft"],
+    ["--mode=st", "--mode=stage-draft"],
+    ["--provider=open", "--provider=openai-compatible"],
+    ["--mode = unknown", ""],
+  ]);
+});
+
 test("Bash completes the analytics selector after flags and skips option values", async () => {
-  const bash =
-    process.platform === "win32"
-      ? join(
-          execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
-          "../../../bin/bash.exe",
-        )
-      : "bash";
-  const script = await run(["completion", "bash"], process.cwd());
-  assert.equal(script.exitCode, 0);
-  const cases = [
+  await checkBashCompletions("analytics", [
     ["re", "recent-share"],
     ["--json re", "recent-share"],
     ["--ledger 'my file' --as-of 2026-07-01 --json re", "recent-share"],
@@ -190,9 +193,21 @@ test("Bash completes the analytics selector after flags and skips option values"
     ["--as-of = re", ""],
     ["recent-share --json re", ""],
     ["--json recent-share --win", "--window-days"],
-  ];
+  ]);
+});
+
+async function checkBashCompletions(command, cases) {
+  const bash =
+    process.platform === "win32"
+      ? join(
+          execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
+          "../../../bin/bash.exe",
+        )
+      : "bash";
+  const script = await run(["completion", "bash"], process.cwd());
+  assert.equal(script.exitCode, 0);
   const lines = cases.flatMap(([args]) => [
-    `COMP_WORDS=(clarissimi analytics ${args})`,
+    `COMP_WORDS=(clarissimi ${command} ${args})`,
     "COMP_CWORD=$((${#COMP_WORDS[@]}-1))",
     "_clarissimi_completion",
     'echo "<${COMPREPLY[*]}>"',
@@ -205,4 +220,4 @@ test("Bash completes the analytics selector after flags and skips option values"
     output.trim().split(/\r?\n/),
     cases.map(([, expected]) => `<${expected}>`),
   );
-});
+}

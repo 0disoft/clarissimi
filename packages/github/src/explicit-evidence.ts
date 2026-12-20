@@ -14,7 +14,7 @@ export function parseExplicitEvidence(repository: string, url: string): Evidence
   if (
     !match ||
     !isGitHubRepository(repository) ||
-    match[1]?.toLowerCase() !== repository ||
+    match[1]?.toLowerCase() !== repository.toLowerCase() ||
     !isPullRequestNumber(Number(match[3]))
   )
     return undefined;
@@ -48,7 +48,8 @@ export async function collectExplicitEvidence(
   if (
     target.number !== pullRequestNumber ||
     !target.mergedAt ||
-    target.htmlUrl.toLowerCase() !== `https://github.com/${repository}/pull/${pullRequestNumber}`
+    target.htmlUrl.toLowerCase() !==
+      `https://github.com/${repository.toLowerCase()}/pull/${pullRequestNumber}`
   )
     return undefined;
   const issue = await client.getIssue?.({
@@ -59,7 +60,7 @@ export async function collectExplicitEvidence(
   if (
     !issue ||
     issue.number !== Number(ref.id) ||
-    issue.htmlUrl.toLowerCase() !== ref.url ||
+    issue.htmlUrl.toLowerCase() !== ref.url?.toLowerCase() ||
     issue.isPullRequest !== (ref.kind === "pull_request") ||
     !issue.user ||
     String(issue.user.id) !== accountId

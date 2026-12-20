@@ -3,10 +3,51 @@ import test from "node:test";
 
 import {
   GitHubApiClientError,
+  collectExplicitEvidence,
   collectGitHubReleaseRange,
   createGitHubApiClient,
   createGitHubReleaseClient,
+  parseExplicitEvidence,
+  verifyExplicitEvidence,
 } from "../dist/index.js";
+
+test("explicit evidence matches mixed-case repository names across PR and issue URLs", async () => {
+  const source = { repository: "Sample/Core", pullRequestNumber: 42, event: "merged_pull_request" };
+  const url = "https://github.com/SAMPLE/Core/issues/7";
+  const ref = parseExplicitEvidence(source.repository, url);
+  assert.equal(ref?.url, "https://github.com/sample/core/issues/7");
+  assert.equal(parseExplicitEvidence("other/core", url), undefined);
+  const mergedAt = "2026-07-08T00:00:00Z";
+  const fetch = async (input) => {
+    const path = new URL(input).pathname.toLowerCase();
+    if (path === "/repos/sample/core/pulls/42") {
+      return jsonResponse({
+        number: 42,
+        title: "Fix",
+        html_url: "https://github.com/Sample/core/pull/42",
+        merged_at: mergedAt,
+        user: { id: 123, login: "octocat" },
+        labels: [],
+      });
+    }
+    assert.equal(path, "/repos/sample/core/issues/7");
+    return jsonResponse({
+      number: 7,
+      title: "Report",
+      html_url: "https://github.com/sample/Core/issues/7",
+      user: { id: 55, login: "tester" },
+    });
+  };
+  const result = await collectExplicitEvidence(source, "55", ref, fetch);
+  assert.equal(result?.contributor.login, "tester");
+  assert.equal(result.mergedAt, mergedAt);
+  assert.deepEqual(
+    await verifyExplicitEvidence(source, "55", { ...ref, url }, fetch),
+    result.contributor,
+  );
+  const unrelated = { ...ref, url: "https://github.com/other/core/issues/7" };
+  assert.equal(await verifyExplicitEvidence(source, "55", unrelated, fetch), undefined);
+});
 
 test("GitHub release reads and retries share the request budget", async () => {
   let requests = 0;

@@ -75,6 +75,21 @@ test("live recognition accepts a real PR URL and stays read-only by default", as
   });
 });
 
+test("live recognition preserves .github for both PR selection forms", async () => {
+  await withTemp(async (cwd) => {
+    for (const flags of [
+      ["--pr", "https://github.com/sample/.github/pull/42"],
+      ["--repo", "sample/.github", "--prs", "42"],
+    ]) {
+      const api = githubApi(1, false, false, "sample/.github");
+      const result = await run(["recognize", ...flags], cwd, api.fetch);
+      assert.equal(result.code, 0, result.stdout);
+      assert.equal(result.value.results[0].assessment.source.repository, "sample/.github");
+      assert.equal(new URL(api.requests[0]).pathname, "/repos/sample/.github/pulls/42");
+    }
+  });
+});
+
 test("selected real PRs stage, review, approve and publish in one batch", async () => {
   await withTemp(async (cwd) => {
     const staged = await stageBatch(cwd);
@@ -955,7 +970,12 @@ async function run(argv, cwd, fetch = async () => assert.fail("review must stay 
   return { code, stdout, stderr, value: JSON.parse(stdout) };
 }
 
-function githubApi(fileCount = 1, withCandidates = false, dualRole = false) {
+function githubApi(
+  fileCount = 1,
+  withCandidates = false,
+  dualRole = false,
+  repo = "sample/project",
+) {
   const requests = [];
   return {
     requests,
@@ -971,7 +991,7 @@ function githubApi(fileCount = 1, withCandidates = false, dualRole = false) {
           number: Number(match[1]),
           title: "Update parser",
           body: withCandidates ? "Closes #7." : "Improve parser input handling.",
-          html_url: `https://github.com/sample/project/pull/${match[1]}`,
+          html_url: `https://github.com/${repo}/pull/${match[1]}`,
           merged_at: "2026-07-08T00:00:00Z",
           user: { id: 123456, login: "octocat" },
           labels: [],
@@ -1006,7 +1026,7 @@ function githubApi(fileCount = 1, withCandidates = false, dualRole = false) {
           number: 7,
           title: "Parser report",
           body: "ISSUE_BODY_MARKER",
-          html_url: "https://github.com/sample/project/issues/7",
+          html_url: `https://github.com/${repo}/issues/7`,
           user: { id: 3, login: "reporter" },
         };
       else assert.fail(`Unexpected API route: ${url.pathname}`);

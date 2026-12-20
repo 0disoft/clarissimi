@@ -1467,7 +1467,7 @@ function parseReleaseScope(value, options) {
   return { ok: true, repositories };
 }
 function isGitHubRepository(value) {
-  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(value);
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]*\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(value);
 }
 function isPullRequestSelection(values) {
   return values.length > 0 && values.length <= MAX_RELEASE_SCOPE_PRS && values.every(isPullRequestNumber) && new Set(values).size === values.length;

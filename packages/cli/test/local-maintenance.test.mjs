@@ -78,6 +78,42 @@ test("All Contributors proposal preserves existing settings, people, and linked 
   });
 });
 
+test("All Contributors can reuse a .github proposal with explicit scope and decisions", async () => {
+  await withTemp(async (cwd) => {
+    const repository = "example/.github";
+    await putLedger(cwd, [record("alice", "1", 1, "test", { repository })]);
+    const command = "export-all-contributors";
+    const first = await run(cwd, command, "--out", "first.json");
+    assert.equal(first.code, 0, first.stdout);
+    assert.equal(first.value.added, 1);
+    await setDecisions(cwd, [], repository);
+    const next = await run(
+      cwd,
+      command,
+      "--repo",
+      repository,
+      "--all-contributorsrc",
+      "first.json",
+      "--decisions",
+      "decisions.json",
+      "--out",
+      "next.json",
+    );
+    assert.equal(next.code, 0, next.stdout);
+    assert.equal(next.value.repository, repository);
+    assert.deepEqual(next.value.review.changes, []);
+    assert.deepEqual(
+      await readFile(join(cwd, "next.json")),
+      await readFile(join(cwd, "first.json")),
+    );
+    for (const invalid of ["example/.", "example/..", "example/.github/extra"]) {
+      const result = await run(cwd, command, "--review", "--repo", invalid);
+      assert.equal(result.code, 1);
+      assert.match(result.value.message, /owner\/name/);
+    }
+  });
+});
+
 test("All Contributors scopes shared ledgers, filters automation, and refuses ambiguous logins", async () => {
   await withTemp(async (cwd) => {
     const alice = record("alice", "1", 1, "example");

@@ -8,7 +8,7 @@ const DECISIONS_SCHEMA = "clarissimi.all-contributors-decisions/v1";
 const REVIEW_SCHEMA = "clarissimi.all-contributors-review/v1";
 export const ALL_CONTRIBUTORS_LOGIN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]*(?:\[bot\])?$/i;
 export const ALL_CONTRIBUTORS_REPOSITORY_PATTERN =
-  /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+  /^[A-Za-z0-9][A-Za-z0-9_.-]*\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/;
 
 // Standard keywords from the All Contributors specification's emoji key.
 const STANDARD_TYPES = new Set([

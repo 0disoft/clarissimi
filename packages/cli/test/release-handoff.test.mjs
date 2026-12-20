@@ -435,3 +435,25 @@ test("CR-only drafts replace existing markers once and preserve fenced examples"
   assert.equal((await compose(handoffPath, "fenced.md", "inserted.md")).operation, "inserted");
   assert.equal(await read("inserted.md"), prefix + "\r" + start + "\r" + section + end + "\r");
 });
+
+test("Unicode in Markdown fences never exposes example markers to draft replacement", async (t) => {
+  const { cwd, read, aggregate, compose } = await workspace(t);
+  const { handoffPath } = await aggregate("release", ["--handoff"]);
+  const section = await read("release/acknowledgments.md");
+  for (const [index, opening] of [
+    ["~~~md", "~~~\u00a0"],
+    ["~~~md\u2028example"],
+    ["~~~md\u2029example"],
+  ].entries()) {
+    const draft = [...opening, start, "example text", end, "~~~ \t", "Footer"].join("\n");
+    const input = "draft-" + index + ".md";
+    const output = "composed-" + index + ".md";
+    await writeFile(join(cwd, input), draft);
+    assert.equal((await compose(handoffPath, input, output)).operation, "inserted");
+    assert.equal(await read(output), draft + "\n\n" + start + "\n" + section + end + "\n");
+    assert.equal(
+      (await compose(handoffPath, output, "again-" + index + ".md")).operation,
+      "unchanged",
+    );
+  }
+});

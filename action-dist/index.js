@@ -5132,9 +5132,9 @@ function inspectMarkdown(body) {
     const raw = item[0];
     const newline = item[1] ?? "";
     const line = raw.slice(0, raw.length - newline.length);
-    const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
+    const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/s.exec(line);
     if (fence !== void 0) {
-      if (marker !== null && marker[1]?.startsWith(fence) && marker[2]?.trim() === "")
+      if (marker !== null && marker[1]?.startsWith(fence) && /^[ \t]*$/.test(marker[2]))
         fence = void 0;
       continue;
     }

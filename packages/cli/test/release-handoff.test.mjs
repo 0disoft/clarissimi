@@ -159,6 +159,8 @@ test("composition preserves draft bytes, replaces only the marked section, and i
     "인계 전 본문",
     "",
     "~~~md",
+    "Release acknowledgments",
+    "---",
     start,
     end,
     "~~~",
@@ -211,12 +213,40 @@ test("composition preserves draft bytes, replaces only the marked section, and i
     `${end}\n${start}\n`,
     `${start}\n${end}\n${start}\n${end}\n`,
     "## Release acknowledgments\n\nOld wording\n",
+    "Release acknowledgments\n---\n\nOld wording\n",
+    "\uFEFF# Changes\r\n\r\n  Release Acknowledgments  \r\n  ===\t",
     "~~~md\n",
   ]) {
     await writeFile(join(cwd, "invalid.md"), invalid);
     await compose(manifest, "invalid.md", "invalid-out.md", 1);
     await assert.rejects(read("invalid-out.md"), { code: "ENOENT" });
   }
+});
+
+test("composition leaves Setext examples alone and updates only the marked heading", async (t) => {
+  const { cwd, read, aggregate, compose } = await workspace(t);
+  await aggregate("handoff", ["--handoff"]);
+  const prefix = [
+    "<!--",
+    "Release acknowledgments",
+    "===",
+    "-->",
+    "",
+    "How to write",
+    "Release acknowledgments",
+    "---",
+    "",
+    "Release acknowledgments",
+    "",
+    "---",
+    "",
+    start,
+    "",
+  ].join("\n");
+  await writeFile(join(cwd, "draft.md"), prefix + "Release acknowledgments\n---\nOld\n" + end);
+  const result = await compose("handoff/handoff.json", "draft.md", "out.md");
+  assert.equal(result.operation, "replaced");
+  assert.equal(await read("out.md"), prefix + (await read("handoff/acknowledgments.md")) + end);
 });
 
 async function workspace(t, { partial = false } = {}) {

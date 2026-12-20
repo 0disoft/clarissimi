@@ -5140,12 +5140,19 @@ function inspectMarkdown(body) {
   let closing;
   let invalidMarkers = false;
   let unmarkedHeading = false;
+  let paragraphStart = true;
+  let pendingAcknowledgments = false;
   let fence;
   let comment = false;
   for (const item of body.matchAll(/[^\r\n]*(\r\n?|\n)|[^\r\n]+$/g)) {
     const raw = item[0];
     const newline = item[1] ?? "";
     const line = raw.slice(0, raw.length - newline.length);
+    const startsParagraph = paragraphStart;
+    paragraphStart = true;
+    if (pendingAcknowledgments && /^ {0,3}(?:=+|-+)[ \t]*$/.test(line))
+      unmarkedHeading = true;
+    pendingAcknowledgments = false;
     const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/s.exec(line);
     if (fence !== void 0) {
       if (marker !== null && marker[1]?.startsWith(fence) && /^[ \t]*$/.test(marker[2]))
@@ -5171,8 +5178,12 @@ function inspectMarkdown(body) {
         fence = marker[1];
         continue;
       }
-      if ((opening === void 0 || closing !== void 0) && ACKNOWLEDGMENTS_HEADING.test(line))
-        unmarkedHeading = true;
+      if (opening === void 0 || closing !== void 0) {
+        if (ACKNOWLEDGMENTS_HEADING.test(line))
+          unmarkedHeading = true;
+        pendingAcknowledgments = startsParagraph && /^ {0,3}Release acknowledgments[ \t]*$/i.test(line);
+        paragraphStart = /^[ \t]*$|^ {0,3}(?:#{1,6}(?:[ \t]|$)|<!--|(?:=+|-+)[ \t]*$)/.test(line);
+      }
     }
     comment = (comment || /^ {0,3}<!--/.test(line)) && !line.includes("-->");
   }

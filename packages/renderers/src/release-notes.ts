@@ -1,5 +1,6 @@
 import type { ContributionType } from "@clarissimi/schemas";
 
+import { hasValidCalendarDate } from "./calendar-date.js";
 import { compareDeterministically } from "./deterministic.js";
 import { escapeHtml } from "./html.js";
 import { escapeMarkdown, normalizeMarkdownLinkDestination } from "./markdown.js";
@@ -99,7 +100,13 @@ function* releaseRecords(ledgers: readonly ReleaseLedger[]): Iterable<ReleaseRec
 function selectMergeDates(window: ReleaseWindow) {
   const start = Date.parse(window.from);
   const end = Date.parse(window.until);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end)
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    !hasValidCalendarDate(window.from) ||
+    !hasValidCalendarDate(window.until) ||
+    start >= end
+  )
     throw new RendererValidationError("Release notes require an increasing merge-date range.", [
       {
         path: "$.window",

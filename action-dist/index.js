@@ -4917,6 +4917,20 @@ function escapeHtml(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
+// packages/renderers/dist/calendar-date.js
+function hasValidCalendarDate(value) {
+  const match = /^\s*([+-]\d{6}|\d{4})-(\d{2})-(\d{2})(?=$|[Tt\s])/.exec(value);
+  if (match === null) {
+    return true;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day > 0 && day <= (daysInMonth[month - 1] ?? 0);
+}
+
 // packages/renderers/dist/analytics.js
 var DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1e3;
 
@@ -4968,7 +4982,7 @@ function buildScopedReleaseNotes(selections, records, window) {
 function selectMergeDates(window) {
   const start = Date.parse(window.from);
   const end = Date.parse(window.until);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end)
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !hasValidCalendarDate(window.from) || !hasValidCalendarDate(window.until) || start >= end)
     throw new RendererValidationError("Release notes require an increasing merge-date range.", [
       {
         path: "$.window",

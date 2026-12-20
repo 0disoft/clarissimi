@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   GitHubApiClientError,
+  collectGitHubReleaseRange,
   createGitHubApiClient,
   createGitHubReleaseClient,
 } from "../dist/index.js";
@@ -468,4 +469,43 @@ test("interrupted rate limit bodies preserve the retry budget for later server e
   assert.equal(statuses.length, 2);
   await assert.rejects(client.getPullRequest(request), { code: "server_error" });
   assert.deepEqual(statuses, []);
+});
+
+test("release range matches repository casing without including a different owner", async () => {
+  const base = "a".repeat(40);
+  const head = "b".repeat(40);
+  const client = createGitHubReleaseClient({
+    fetch: async (url) => {
+      const path = new URL(url).pathname;
+      if (path.includes("/git/ref/tags/")) {
+        const tag = path.split("/").at(-1);
+        return Response.json({
+          ref: "refs/tags/" + tag,
+          object: { type: "commit", sha: tag === "v1" ? base : head },
+        });
+      }
+      if (path.includes("/compare/"))
+        return Response.json({
+          status: "ahead",
+          merge_base_commit: { sha: base },
+          total_commits: 1,
+          commits: [{ sha: head }],
+        });
+      assert.ok(path.endsWith("/pulls"));
+      return Response.json(
+        ["Sample/Core", "other/core"].map((full_name, i) => ({
+          number: 42 + i,
+          base: { repo: { full_name } },
+          merged_at: "2026-07-01T00:00:00Z",
+          merge_commit_sha: head,
+        })),
+      );
+    },
+  });
+  for (const repository of ["sample/core", "Sample/Core"]) {
+    const range = await collectGitHubReleaseRange(client, repository, "v1", "v2");
+    assert.equal(range.repository, repository);
+    assert.deepEqual(range.commits, [{ sha: head, status: "matched", candidates: [42] }]);
+    assert.deepEqual(range.pullRequests, [42]);
+  }
 });

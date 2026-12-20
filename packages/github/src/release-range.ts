@@ -231,7 +231,8 @@ function summarizeAssociation(
   compared: ReadonlySet<string>,
 ): ReleaseReviewCommit {
   const merged = pulls.filter(
-    (pull) => pull.repository === repository && pull.mergeCommit !== null,
+    (pull) =>
+      pull.repository.toLowerCase() === repository.toLowerCase() && pull.mergeCommit !== null,
   );
   const candidates = [...new Set(merged.map(({ number }) => number))].sort((a, b) => a - b);
   const matched = merged[0];

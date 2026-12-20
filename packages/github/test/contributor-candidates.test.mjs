@@ -3,7 +3,11 @@ import test from "node:test";
 
 import { prepareEvidenceForProvider } from "@clarissimi/core";
 
-import { collectLiveMergedPullRequestEvidence, createGitHubApiClient } from "../dist/index.js";
+import {
+  collectLiveMergedPullRequestEvidence,
+  collectLivePullRequestCandidates,
+  createGitHubApiClient,
+} from "../dist/index.js";
 
 const author = { id: 1, login: "author" };
 const reviewer = { id: 2, login: "reviewer" };
@@ -287,4 +291,53 @@ test("GitHub REST merge timestamps normalize to the shared canonical source cont
     }),
   );
   assert.equal(result.evidence.source.mergedAt, "2026-07-08T00:00:00.000Z");
+});
+
+test("only complete issue URLs consume the reporter lookup budget in both collectors", async () => {
+  const pr = await client().getPullRequest();
+  const requests = [];
+  const selected = client({
+    getPullRequest: async () => ({
+      ...pr,
+      body: [
+        "https://github.com/sample/project/issues/7.md",
+        "https://github.com/sample/project/issues/8.json",
+        "See **https://github.com/sample/project/issues/9**.",
+        "Also https://github.com/sample/project/issues/10.",
+      ].join("\n"),
+    }),
+    listPullRequestReviews: async () => [],
+    listPullRequestReviewComments: async () => [],
+    getIssue: async ({ issueNumber }) => {
+      requests.push(issueNumber);
+      return {
+        number: issueNumber,
+        title: "Report",
+        isPullRequest: false,
+        user: { id: issueNumber, login: "reporter" + issueNumber },
+      };
+    },
+  });
+  const full = await collect(selected, { linkedIssueLimit: 1 });
+  const candidates = await collectLivePullRequestCandidates({
+    client: selected,
+    repository: "sample/project",
+    pullRequestNumber: 42,
+    linkedIssueLimit: 1,
+  });
+  assert.deepEqual(requests, [9, 9]);
+  assert.deepEqual(
+    full.evidence.items.filter((item) => item.kind === "issue").map((item) => item.id),
+    ["#9"],
+  );
+  assert.deepEqual(
+    full.contributorCandidates.map((item) => item.contributor.id),
+    ["9"],
+  );
+  assert.deepEqual(
+    candidates.candidates.map((item) => item.contributor.id),
+    ["9"],
+  );
+  assert.equal(full.collectionCoverage.linkedIssuesOmitted, true);
+  assert.equal(candidates.coverage.linkedIssuesOmitted, true);
 });

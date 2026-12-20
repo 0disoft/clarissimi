@@ -13,7 +13,7 @@ npm install --global clarissimi
 clarissimi --help
 ```
 
-CLI `1.27.0` can confirm release scopes from GitHub tags, resume candidate planning, and
+CLI `1.27.1` can confirm release scopes from GitHub tags, resume candidate planning, and
 verify acknowledgment handoffs before composing release drafts. It also supports per-draft
 approval decisions and local previews of GitHub release drafts. GPT-6.1 Terra is supported
 on the native OpenAI endpoint. ADR 0062 keeps existing commands, options, documented JSON keys

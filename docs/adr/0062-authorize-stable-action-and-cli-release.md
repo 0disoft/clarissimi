@@ -105,6 +105,12 @@ v1.21 through v1.27 changes. These include resumable batch planning, selective d
 recognition gap reports, and local release draft composition. The exact-source publication gates
 and npm maintainer approval continue to apply.
 
+## Compatible 1.27.1 Candidate
+
+Action `v1.27.1` and standalone CLI `clarissimi@1.27.1` carry fixes for issue attribution,
+repository selection, release reports, Markdown composition, and Bash completion.
+The existing v1 contracts and publication gates continue to apply.
+
 ## Consequences
 
 Action consumers gain a stable major contract, and CLI consumers gain an explicit `1.x` compatibility

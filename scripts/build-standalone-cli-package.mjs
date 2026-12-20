@@ -10,7 +10,7 @@ const defaultRepoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
 export const standaloneCliPackageContract = {
   name: "clarissimi",
-  version: "1.27.0",
+  version: "1.27.1",
   bin: { clarissimi: "dist/clarissimi.js" },
   files: ["dist", "README.md", "LICENSE"],
   license: "Apache-2.0",
